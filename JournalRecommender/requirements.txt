@@ -1,0 +1,31 @@
+# Flask Journal Recommender Dependencies
+# ========================================
+
+# Web Framework
+flask>=2.3.0
+
+# HTTP Requests (for OpenAlex API)
+requests>=2.28.0
+
+# Numerical Computing
+numpy>=1.23.0
+
+# NLP & Embeddings
+spacy>=3.5.0
+sentence-transformers>=2.2.2
+
+# Vector Search
+# NOTE: faiss-gpu is not available via pip on Windows.
+# Use faiss-cpu for pip install, or install via conda for GPU:
+#   conda install -c pytorch faiss-gpu cudatoolkit=12.1
+faiss-cpu>=1.7.4
+
+# PyTorch (required by sentence-transformers)
+# Install the correct build for your CUDA version:
+# https://pytorch.org/get-started/locally/
+torch>=2.0.0
+
+# ========================================
+# Post-install: Download spaCy model
+# ========================================
+# python -m spacy download en_core_web_sm

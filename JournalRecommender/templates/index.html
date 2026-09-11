@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description"
+        content="AI-powered journal recommendation system for academic researchers. Find the best journals for your research paper.">
+    <title>AI Journal Recommender</title>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay">
+        <div class="spinner"></div>
+        <p class="loading-text" id="loadingText">Initializing models...</p>
+    </div>
+
+    <!-- Header -->
+    <header class="header">
+        <div class="header__title">
+            <span style="font-size: 1.75rem;"></span>
+            <h1>AI Journal Recommender</h1>
+        </div>
+        <p class="header__subtitle">Enter your paper details to discover the best-fit journals using AI-powered semantic
+            matching.</p>
+    </header>
+
+    <!-- Main Content -->
+    <div class="container">
+        <div class="main-content">
+            <!-- Left: Input Form -->
+            <section class="input-section">
+                <div class="card card--elevated">
+                    <div class="card__header">
+                        <h2>Paper Details</h2>
+                    </div>
+
+                    <form id="recommendForm">
+                        <div class="form-group">
+                            <label for="paperTitle" class="form-label">Paper Title</label>
+                            <input type="text" id="paperTitle" class="form-input"
+                                placeholder="e.g., Deep Learning for Medical Image Segmentation" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="paperAbstract" class="form-label">Abstract</label>
+                            <textarea id="paperAbstract" class="form-textarea"
+                                placeholder="Paste your paper abstract here..." required></textarea>
+                        </div>
+
+                        <button type="submit" class="btn btn--primary btn--full" id="submitBtn">
+                            <span>Suggest Journals</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Results Section -->
+                <div id="resultsSection" class="results-section hidden">
+                    <div class="results-header">
+                        <h2>Recommendations</h2>
+                        <span id="resultsCount" class="text-muted"></span>
+                    </div>
+
+                    <!-- Key Topics -->
+                    <div id="topicsContainer" class="topics-container"></div>
+
+                    <!-- Journal Cards -->
+                    <div id="journalResults"></div>
+                </div>
+            </section>
+
+            <!-- Right: Sidebar Filters -->
+            <aside class="sidebar">
+                <div class="card">
+                    <div class="card__header">
+                        <h3>Filters</h3>
+                    </div>
+
+                    <!-- Number of Results -->
+                    <div class="filter-section">
+                        <p class="filter-section__title">Results</p>
+                        <div class="form-group">
+                            <input type="number" id="numResults" class="form-input" value="5" min="1" max="10">
+                        </div>
+                    </div>
+
+                    <!-- Ambition Mode -->
+                    <div class="filter-section">
+                        <p class="filter-section__title">Ambition Mode</p>
+                        <div class="radio-group">
+                            <label class="radio-label">
+                                <input type="radio" name="ambition" value="conservative">
+                                <span class="radio-text">
+                                    <strong>Conservative</strong>
+                                    <small>Prioritize similarity (safer options)</small>
+                                </span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" name="ambition" value="balanced" checked>
+                                <span class="radio-text">
+                                    <strong>Balanced</strong>
+                                    <small>Mix of fit and prestige</small>
+                                </span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" name="ambition" value="ambitious">
+                                <span class="radio-text">
+                                    <strong>Ambitious</strong>
+                                    <small>Prioritize top-tier venues</small>
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Minimum Tier -->
+                    <div class="filter-section">
+                        <p class="filter-section__title">Minimum Tier</p>
+                        <select id="tierMin" class="form-select">
+                            <option value="0">All tiers</option>
+                            <option value="0.25">B/Q3 and above</option>
+                            <option value="0.45">A/Q2 and above</option>
+                            <option value="0.7">A*/Q1 only</option>
+                        </select>
+                    </div>
+
+                    <!-- Indexing Filter -->
+                    <div class="filter-section">
+                        <p class="filter-section__title">Require Indexing In</p>
+                        <div class="checkbox-group">
+                            <label class="checkbox-label">
+                                <input type="checkbox" name="indexing" value="Scopus"> Scopus
+                            </label>
+                            <label class="checkbox-label">
+                                <input type="checkbox" name="indexing" value="Web of Science"> Web of Science
+                            </label>
+                            <label class="checkbox-label">
+                                <input type="checkbox" name="indexing" value="UGC CARE"> UGC CARE
+                            </label>
+                            <label class="checkbox-label">
+                                <input type="checkbox" name="indexing" value="Google Scholar"> Google Scholar
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Domains Filter -->
+                    <div class="filter-section">
+                        <p class="filter-section__title">Research Domains</p>
+                        <div id="domainsFilter" class="checkbox-group">
+                            <!-- Populated dynamically -->
+                            <p class="text-muted" style="font-size: 0.8rem;">Loading domains...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Ranking Info -->
+                <div class="card mt-md">
+                    <div class="card__header">
+                        <h3>Strategic Fit Labels</h3>
+                    </div>
+                    <div class="strategic-fit-legend">
+                        <div class="legend-item">
+                            <span class="fit-badge fit-badge--reach">Reach</span>
+                            <small>Stretch goals, high prestige</small>
+                        </div>
+                        <div class="legend-item">
+                            <span class="fit-badge fit-badge--target">Target</span>
+                            <small>Good balance of fit & tier</small>
+                        </div>
+                        <div class="legend-item">
+                            <span class="fit-badge fit-badge--safety">Safety</span>
+                            <small>High acceptance likelihood</small>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+
+</html>
