@@ -8,6 +8,7 @@ os.environ["USE_TF"] = "0"
 os.environ["USE_TORCH"] = "1"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"  # Suppress TF warnings if it loads
 
+import json
 import random
 import subprocess
 import sys
@@ -18,6 +19,14 @@ from functools import lru_cache
 import numpy as np
 import requests
 from flask import Flask, jsonify, render_template, request
+
+# Phase 1 modules
+try:
+    import db_manager
+    import icml_evaluator
+    import keyword_extractor
+except ImportError:
+    from JournalRecommender import db_manager, icml_evaluator, keyword_extractor
 
 # Lazy imports for heavy libs
 faiss = None
@@ -50,6 +59,7 @@ _state = {
     "domains": [],
     "init_complete": False,
     "init_error": None,
+    "syncing": False,
 }
 _lock = threading.Lock()
 
@@ -123,13 +133,29 @@ def fetch_openalex_journals(per_page: int = 200, max_pages: int = 5):
         return []
 
 
+def get_journal_domains(journal: dict) -> list:
+    """Extract domain and field names from OpenAlex journal topics or concepts."""
+    domains = set()
+    # OpenAlex v2: topics hierarchy (field and domain)
+    for t in journal.get("topics", []):
+        field_name = t.get("field", {}).get("display_name")
+        domain_name = t.get("domain", {}).get("display_name")
+        if field_name:
+            domains.add(field_name)
+        if domain_name:
+            domains.add(domain_name)
+    # OpenAlex v1 fallback: x_concepts
+    for c in journal.get("x_concepts", []):
+        if c.get("level") == 0 and c.get("display_name"):
+            domains.add(c["display_name"])
+    return sorted(domains)
+
+
 def extract_journal_domains(journals):
     """Extract top-level research domains from journals."""
     domains = set()
     for j in journals:
-        for c in j.get("x_concepts", []):
-            if c.get("level") == 0:
-                domains.add(c["display_name"])
+        domains.update(get_journal_domains(j))
     return sorted(domains)
 
 
@@ -399,7 +425,7 @@ def recommend_journals(
                 continue
 
             j = journals[idx]
-            j_domains = [c["display_name"] for c in j.get("x_concepts", []) if c["level"] == 0]
+            j_domains = get_journal_domains(j)
             if domains_filter and not set(domains_filter) & set(j_domains):
                 continue
 
@@ -467,8 +493,8 @@ def recommend_journals(
 # INITIALIZATION
 # ============================================================
 
-def initialize_backend():
-    """Initialize models and data in background thread."""
+def initialize_backend(force_refresh: bool = False):
+    """Initialize models and data in background thread with SQLite & FAISS disk caching."""
     global _state
     try:
         print("Initializing backend...")
@@ -479,14 +505,43 @@ def initialize_backend():
         print("Loading embedding model...")
         _state["embedder"] = load_embedder()
 
-        print("Fetching journals from OpenAlex...")
-        _state["journals"] = fetch_openalex_journals()
+        db_manager.init_db()
+
+        loaded_from_db = False
+        if not force_refresh and db_manager.is_cache_valid():
+            try:
+                print("Loading cached journal metadata and FAISS index from SQLite & disk (Offline mode)...")
+                _state["journals"] = db_manager.load_all_journals()
+                _lazy_imports()
+                _state["index"] = db_manager.load_faiss_index()
+                loaded_from_db = True
+                print(f"Loaded {len(_state['journals'])} cached journals and FAISS index from SQLite & disk in offline mode!")
+            except Exception as e:
+                print(f"Notice: Failed to load from database ({e}), fetching fresh data...")
+
+        if not loaded_from_db:
+            print("Fetching journals from OpenAlex...")
+            _state["journals"] = fetch_openalex_journals()
+
+            print("Building FAISS index...")
+            _state["index"] = build_faiss_index(_state["journals"], _state["embedder"])
+
+            print("Saving journals and FAISS index to SQLite database and disk...")
+            try:
+                db_manager.save_journals_and_index(
+                    _state["journals"],
+                    _state["index"],
+                    tier_func=determine_tier,
+                    pub_type_func=detect_publication_type,
+                    indexing_func=get_indexing_info,
+                    domains_func=get_journal_domains,
+                )
+                print("Database and FAISS index saved successfully!")
+            except Exception as se:
+                print(f"Notice: Failed to save to database: {se}")
 
         print("Extracting domains...")
         _state["domains"] = extract_journal_domains(_state["journals"])
-
-        print("Building FAISS index...")
-        _state["index"] = build_faiss_index(_state["journals"], _state["embedder"])
 
         _state["init_complete"] = True
         print("Backend initialization complete!")
@@ -508,13 +563,101 @@ def index():
 
 @app.route("/api/status")
 def api_status():
-    """Check initialization status."""
+    """Check initialization status and database health."""
+    cache_status = db_manager.get_cache_status()
     return jsonify({
         "init_complete": _state["init_complete"],
         "init_error": _state["init_error"],
         "journal_count": len(_state["journals"]) if _state["journals"] else 0,
         "domains": _state["domains"],
+        "database": cache_status,
+        "syncing": _state["syncing"],
     })
+
+
+@app.route("/api/database/status")
+def api_database_status():
+    """Get offline database and sync status."""
+    cache_status = db_manager.get_cache_status()
+    cache_status["syncing"] = _state["syncing"]
+    return jsonify(cache_status)
+
+
+@app.route("/api/database/sync", methods=["POST"])
+def api_database_sync():
+    """Trigger manual on-demand re-sync with OpenAlex in background."""
+    if _state["syncing"]:
+        return jsonify({"status": "already_syncing", "message": "Synchronization is already in progress."}), 409
+
+    def _sync_worker():
+        global _state
+        _state["syncing"] = True
+        try:
+            initialize_backend(force_refresh=True)
+        finally:
+            _state["syncing"] = False
+
+    sync_thread = threading.Thread(target=_sync_worker, daemon=True)
+    sync_thread.start()
+    return jsonify({"status": "sync_started", "message": "Database synchronization started in background."})
+
+
+@app.route("/api/database/settings", methods=["POST"])
+def api_database_settings():
+    """Update cache TTL interval days and auto-sync setting."""
+    data = request.get_json() or {}
+    interval_days = data.get("interval_days")
+    auto_sync = data.get("auto_sync")
+    status = db_manager.update_sync_settings(interval_days=interval_days, auto_sync=auto_sync)
+    return jsonify(status)
+
+
+@app.route("/api/rate-paper", methods=["POST"])
+def api_rate_paper():
+    """Evaluate manuscript across standardized ICML dimensions."""
+    data = request.get_json() or {}
+    title = data.get("title", "").strip()
+    abstract = data.get("abstract", "").strip()
+    full_text = data.get("full_text", "").strip()
+
+    if not title and not abstract:
+        return jsonify({"error": "Either paper title or abstract is required for evaluation."}), 400
+
+    try:
+        report = icml_evaluator.evaluate_paper(title, abstract, full_text)
+        eval_id = db_manager.save_paper_evaluation(report)
+        report["id"] = eval_id
+        return jsonify(report)
+    except Exception as e:
+        return jsonify({"error": f"Evaluation failed: {str(e)}"}), 500
+
+
+@app.route("/api/evaluations/history")
+def api_evaluations_history():
+    """Get history of past ICML evaluations from SQLite."""
+    limit = request.args.get("limit", 20, type=int)
+    history = db_manager.get_paper_evaluations(limit=limit)
+    return jsonify({"history": history, "total": len(history)})
+
+
+@app.route("/api/keywords/wordcloud", methods=["POST"])
+def api_keywords_wordcloud():
+    """Generate hybrid YAKE + TF-IDF + Embedding keywords for interactive word cloud."""
+    data = request.get_json() or {}
+    title = data.get("title", "").strip()
+    abstract = data.get("abstract", "").strip()
+    top_k = min(50, max(5, int(data.get("top_k", 30))))
+
+    if not title and not abstract:
+        return jsonify({"error": "Both title and abstract are required for keyword extraction."}), 400
+
+    keywords = keyword_extractor.extract_hybrid_keywords(
+        title,
+        abstract,
+        embedder=_state.get("embedder"),
+        top_k=top_k
+    )
+    return jsonify({"keywords": keywords, "total": len(keywords)})
 
 
 @app.route("/api/recommend", methods=["POST"])

@@ -13,6 +13,8 @@ numpy>=1.23.0
 # NLP & Embeddings
 spacy>=3.5.0
 sentence-transformers>=2.2.2
+yake>=0.4.8
+scikit-learn>=1.2.0
 
 # Vector Search
 # NOTE: faiss-gpu is not available via pip on Windows.

@@ -86,14 +86,28 @@ def fetch_openalex_journals(per_page: int = 200, max_pages: int = 5):
         st.error(f"Failed to fetch journals: {str(e)}")
         return []  # Return empty list to avoid crashing
 
+def get_journal_domains(journal):
+    """Extract domain and field names from OpenAlex journal topics or concepts."""
+    domains = set()
+    for t in journal.get("topics", []):
+        field_name = t.get("field", {}).get("display_name")
+        domain_name = t.get("domain", {}).get("display_name")
+        if field_name:
+            domains.add(field_name)
+        if domain_name:
+            domains.add(domain_name)
+    for c in journal.get("x_concepts", []):
+        if c.get("level") == 0 and c.get("display_name"):
+            domains.add(c["display_name"])
+    return sorted(domains)
+
+
 # ————————————————————————————————————
 # 4. Extract top-level research domains
 def extract_journal_domains(journals):
     domains = set()
     for j in journals:
-        for c in j.get("x_concepts", []):
-            if c.get("level") == 0:
-                domains.add(c["display_name"])
+        domains.update(get_journal_domains(j))
     return sorted(domains)
 
 # ————————————————————————————————————
@@ -171,7 +185,7 @@ def recommend_journals(query, journals, index, model, domains=None, top_k=10):
                 continue
                 
             j = journals[idx]
-            j_domains = [c["display_name"] for c in j.get("x_concepts", []) if c["level"] == 0]
+            j_domains = get_journal_domains(j)
             if domains and not set(domains) & set(j_domains):
                 continue
 
@@ -213,7 +227,7 @@ def fetch_metrics(issn):
 # ————————————————————————————————————
 # 9. Streamlit UI with improved error handling
 def main():
-    st.title("🎓 AI Journal Recommender")
+    st.title("LucidPaper: AI Journal Recommender")
     st.write("Paste your paper title and abstract, then hit **Suggest Journals**.")
 
     # load or fetch journals once
