@@ -1,6 +1,12 @@
 /**
- * Journal Recommender Frontend Logic
- * Handles API communication and DOM updates
+ * LucidPaper Research Suite Frontend Logic
+ * Supports:
+ * 0. Landing Page / Suite Overview (Telemetry, Pillars, Guided Workflow, Instant Demos)
+ * 1. Journal Discovery (Recommendation, Tier classification, Ambition modes)
+ * 2. ICML Paper Evaluator (Multi-axis scorecard, canvas radar chart, critique, checklist, history, markdown export)
+ * 3. Hybrid Keyword Cloud (YAKE + TF-IDF + Sentence-Transformers, interactive chips, metrics table)
+ * 4. Offline Database & Smart Periodic Sync Management
+ * 5. UX Enhancements (Live word counters, keyboard shortcuts Cmd+Enter, toast notifications, copy-to-clipboard)
  */
 
 // ============================================
@@ -9,97 +15,487 @@
 const state = {
     domains: [],
     isReady: false,
+    dbStatus: null,
+    currentEvalReport: null,
+    activeTab: 'tab-overview',
 };
 
 // ============================================
 // DOM ELEMENTS
 // ============================================
 const elements = {
+    // Overlay & Toasts
     loadingOverlay: document.getElementById('loadingOverlay'),
     loadingText: document.getElementById('loadingText'),
+    toastContainer: document.getElementById('toastContainer'),
+
+    // Top Status Bar
+    dbStatusBadge: document.getElementById('dbStatusBadge'),
+    dbStatusText: document.getElementById('dbStatusText'),
+    openSettingsBtn: document.getElementById('openSettingsBtn'),
+
+    // Tabs
+    navTabs: document.querySelectorAll('.nav-tab'),
+    tabPanes: document.querySelectorAll('.tab-pane'),
+
+    // Tab 1: Recommender
     recommendForm: document.getElementById('recommendForm'),
     submitBtn: document.getElementById('submitBtn'),
     paperTitle: document.getElementById('paperTitle'),
     paperAbstract: document.getElementById('paperAbstract'),
     resultsSection: document.getElementById('resultsSection'),
     resultsCount: document.getElementById('resultsCount'),
+    warningsContainer: document.getElementById('warningsContainer'),
     topicsContainer: document.getElementById('topicsContainer'),
     journalResults: document.getElementById('journalResults'),
     domainsFilter: document.getElementById('domainsFilter'),
     numResults: document.getElementById('numResults'),
     tierMin: document.getElementById('tierMin'),
+    loadSample1Btn: document.getElementById('loadSample1Btn'),
+
+    // Tab 2: Evaluator
+    evalForm: document.getElementById('evalForm'),
+    evalTitle: document.getElementById('evalTitle'),
+    evalAbstract: document.getElementById('evalAbstract'),
+    evalFullText: document.getElementById('evalFullText'),
+    evalSubmitBtn: document.getElementById('evalSubmitBtn'),
+    evalReportSection: document.getElementById('evalReportSection'),
+    evalDecisionBanner: document.getElementById('evalDecisionBanner'),
+    evalDecisionBadge: document.getElementById('evalDecisionBadge'),
+    evalDecisionTitle: document.getElementById('evalDecisionTitle'),
+    evalConfidenceText: document.getElementById('evalConfidenceText'),
+    evalOverallScore: document.getElementById('evalOverallScore'),
+    evalWordStats: document.getElementById('evalWordStats'),
+    dimBarsContainer: document.getElementById('dimBarsContainer'),
+    radarChartCanvas: document.getElementById('radarChart'),
+    evalStrengthsList: document.getElementById('evalStrengthsList'),
+    evalWeaknessesList: document.getElementById('evalWeaknessesList'),
+    evalChecklistContainer: document.getElementById('evalChecklistContainer'),
+    exportMarkdownBtn: document.getElementById('exportMarkdownBtn'),
+    copyMarkdownBtn: document.getElementById('copyMarkdownBtn'),
+    toggleHistoryBtn: document.getElementById('toggleHistoryBtn'),
+    historyCount: document.getElementById('historyCount'),
+    evalHistoryDrawer: document.getElementById('evalHistoryDrawer'),
+    closeHistoryBtn: document.getElementById('closeHistoryBtn'),
+    evalHistoryList: document.getElementById('evalHistoryList'),
+    loadSample2Btn: document.getElementById('loadSample2Btn'),
+
+    // Tab 3: Word Cloud
+    wordcloudForm: document.getElementById('wordcloudForm'),
+    cloudTitle: document.getElementById('cloudTitle'),
+    cloudAbstract: document.getElementById('cloudAbstract'),
+    cloudTopK: document.getElementById('cloudTopK'),
+    cloudSubmitBtn: document.getElementById('cloudSubmitBtn'),
+    wordcloudResults: document.getElementById('wordcloudResults'),
+    wordCloudBox: document.getElementById('wordCloudBox'),
+    keywordsTableBody: document.getElementById('keywordsTableBody'),
+    copyKeywordsBtn: document.getElementById('copyKeywordsBtn'),
+
+    // Modal
+    settingsModal: document.getElementById('settingsModal'),
+    closeSettingsModalBtn: document.getElementById('closeSettingsModalBtn'),
+    cancelSettingsBtn: document.getElementById('cancelSettingsBtn'),
+    saveSettingsBtn: document.getElementById('saveSettingsBtn'),
+    manualSyncBtn: document.getElementById('manualSyncBtn'),
+    modalJournalCount: document.getElementById('modalJournalCount'),
+    modalLastSync: document.getElementById('modalLastSync'),
+    modalNextSync: document.getElementById('modalNextSync'),
+    syncIntervalSelect: document.getElementById('syncIntervalSelect'),
+    autoSyncCheck: document.getElementById('autoSyncCheck'),
 };
 
 // ============================================
-// API FUNCTIONS
+// SAMPLE BENCHMARK PRESETS
 // ============================================
-
-async function checkStatus() {
-    try {
-        const response = await fetch('/api/status');
-        const data = await response.json();
-        return data;
-    } catch (error) {
-        console.error('Status check failed:', error);
-        return { init_complete: false, init_error: error.message };
+const SAMPLES = {
+    sample1: {
+        title: "Integrated Journal Identification and Hardware-Accelerated Proofreading Suite",
+        abstract: "Selecting an appropriate academic journal and ensuring high-quality manuscript writing are critical yet time-consuming steps in the research publication process. This project presents an integrated system that leverages Natural Language Processing (NLP) techniques to automate journal discovery and manuscript proofreading. The proposed approach analyzes a researcher's abstract to identify suitable journals by interfacing with the OpenAlex database, enabling efficient and data-driven journal recommendations. To enhance keyword extraction and topic representation, the system combines YAKE, TF-IDF, and Sentence-Transformer embeddings. A key innovation is the incorporation of a decentralized, privacy-preserving neural proofreading module that performs grammar correction, stylistic refinement, and contextual error detection without transferring sensitive manuscript data to central cloud servers."
+    },
+    sample2: {
+        title: "Multi-Scale Attention U-Net for Automated Segmentation of Brain Lesions in High-Resolution MRI Scans",
+        abstract: "Accurate delineation of brain lesions from multi-modal magnetic resonance imaging (MRI) is essential for neurological diagnosis, surgical planning, and treatment monitoring. However, manual annotation is labor-intensive and prone to inter-observer variability. In this work, we propose a multi-scale attention-gated 3D U-Net architecture designed to capture both fine morphological details and global context across disparate lesion volumes. The model integrates channel-spatial attention gates that suppress irrelevant background regions while emphasizing salient pathological tissue. Evaluated on the BraTS multi-institutional clinical benchmark, our network achieves an average Dice similarity coefficient of 0.892 for whole tumor segmentation and 0.841 for active tumor cores, significantly outperforming standard volumetric convolutional baselines with reduced computational overhead. Code and trained models are open-source and publicly available."
+    },
+    sample3: {
+        title: "Lightweight Cryptographic Protocols and Deep Autoencoder Intrusion Detection for Industrial IoT Networks",
+        abstract: "Industrial Internet of Things (IIoT) infrastructures increasingly face sophisticated distributed denial-of-service (DDoS) attacks and packet injection vulnerabilities. Traditional cryptographic primitives and signature-based intrusion detection systems incur excessive latency and computational overhead when deployed on resource-constrained embedded edge nodes. This paper introduces an integrated defensive framework coupling lightweight elliptic curve authenticated key exchange with a semi-supervised deep autoencoder for real-time traffic anomaly detection. By implementing bitwise polynomial operations and hardware-aware compression, our key exchange protocol achieves a 42% reduction in memory footprint compared to standard RSA-2048 implementations. On the TON_IoT testbed, the autoencoder detects abnormal sensor telemetry with a 98.7% F1-score while maintaining sub-millisecond per-packet inference latency."
+    },
+    sample4: {
+        title: "Perovskite Solar Cells Enhanced by Two-Dimensional MXene Interlayers for High Power Conversion Efficiency and Moisture Stability",
+        abstract: "Metal halide perovskite solar cells (PSCs) have demonstrated remarkable strides in power conversion efficiency (PCE), yet commercial viability remains hampered by charge-recombination losses at the interface and rapid moisture-induced degradation. Here, we demonstrate the incorporation of two-dimensional titanium carbide MXene (Ti3C2Tx) flakes as an energy-level aligning interlayer between the perovskite absorber and the hole transport layer. The high metallic conductivity and functionalized surface terminations of the MXene nanosheets passivate undercoordinated lead defects, suppress non-radiative recombination, and accelerate hole extraction kinetics. The engineered PSC device achieves a champion PCE of 23.4% with an open-circuit voltage of 1.18 V. Furthermore, unencapsulated devices retain 88% of their initial efficiency after 1200 hours of continuous operational stress under 85% relative humidity."
     }
-}
-
-async function getRecommendations(payload) {
-    const response = await fetch('/api/recommend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Request failed');
-    }
-
-    return response.json();
-}
+};
 
 // ============================================
-// UI FUNCTIONS
+// UI UTILITIES & TOAST SYSTEM
 // ============================================
-
 function showLoading(message = 'Processing...') {
-    elements.loadingText.textContent = message;
-    elements.loadingOverlay.classList.remove('hidden');
+    if (elements.loadingText) elements.loadingText.textContent = message;
+    if (elements.loadingOverlay) elements.loadingOverlay.classList.remove('hidden');
 }
 
 function hideLoading() {
-    elements.loadingOverlay.classList.add('hidden');
+    if (elements.loadingOverlay) elements.loadingOverlay.classList.add('hidden');
 }
 
-function populateDomains(domains) {
-    if (!domains || domains.length === 0) {
-        elements.domainsFilter.innerHTML = '<p class="text-muted" style="font-size: 0.8rem;">No domains available</p>';
-        return;
-    }
+function showToast(message, type = 'info', duration = 3500) {
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
 
-    // Show first 10 domains to avoid overwhelming UI
-    const displayDomains = domains.slice(0, 10);
-    elements.domainsFilter.innerHTML = displayDomains.map(domain => `
-        <label class="checkbox-label">
-            <input type="checkbox" name="domain" value="${domain}"> ${domain}
-        </label>
-    `).join('');
+    const toast = document.createElement('div');
+    toast.className = `toast toast--${type}`;
+    toast.innerHTML = `
+        <span>${message}</span>
+        <button type="button" class="toast__close" aria-label="Close">&times;</button>
+    `;
+
+    toast.querySelector('.toast__close').addEventListener('click', () => {
+        toast.remove();
+    });
+
+    container.appendChild(toast);
+
+    setTimeout(() => {
+        if (toast.parentElement) {
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateY(12px) scale(0.96)';
+            toast.style.transition = 'all 200ms ease';
+            setTimeout(() => toast.remove(), 200);
+        }
+    }, duration);
+}
+
+// ============================================
+// LIVE WORD & CHARACTER COUNTERS
+// ============================================
+function countWords(str) {
+    if (!str || !str.trim()) return 0;
+    return str.trim().split(/\s+/).length;
+}
+
+function updateTextareaCounters() {
+    const configs = [
+        { input: elements.paperAbstract, counter: document.getElementById('paperAbstractCounter') },
+        { input: elements.evalAbstract, counter: document.getElementById('evalAbstractCounter') },
+        { input: elements.evalFullText, counter: document.getElementById('evalFullTextCounter') },
+        { input: elements.cloudAbstract, counter: document.getElementById('cloudAbstractCounter') },
+    ];
+
+    configs.forEach(({ input, counter }) => {
+        if (!input || !counter) return;
+        const text = input.value || '';
+        const words = countWords(text);
+        const chars = text.length;
+        counter.textContent = `${words} words | ${chars} characters`;
+    });
+}
+
+function setupCounterListeners() {
+    [elements.paperAbstract, elements.evalAbstract, elements.evalFullText, elements.cloudAbstract].forEach(el => {
+        if (el) {
+            el.addEventListener('input', updateTextareaCounters);
+        }
+    });
+    updateTextareaCounters();
+}
+
+// ============================================
+// TAB NAVIGATION & ROUTING
+// ============================================
+function switchTab(targetId, shouldScroll = true) {
+    state.activeTab = targetId;
+
+    elements.navTabs.forEach(t => {
+        if (t.dataset.tab === targetId) {
+            t.classList.add('nav-tab--active');
+        } else {
+            t.classList.remove('nav-tab--active');
+        }
+    });
+
+    elements.tabPanes.forEach(p => {
+        if (p.id === targetId) {
+            p.classList.add('tab-pane--active');
+        } else {
+            p.classList.remove('tab-pane--active');
+        }
+    });
+
+    if (shouldScroll) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+}
+
+function syncInputsAcrossTabs(targetId) {
+    const currentTitle = elements.paperTitle.value || elements.evalTitle.value || elements.cloudTitle.value;
+    const currentAbstract = elements.paperAbstract.value || elements.evalAbstract.value || elements.cloudAbstract.value;
+
+    if (targetId === 'tab-evaluator' && !elements.evalTitle.value && currentTitle) {
+        elements.evalTitle.value = currentTitle;
+        elements.evalAbstract.value = currentAbstract;
+        updateTextareaCounters();
+    } else if (targetId === 'tab-wordcloud' && !elements.cloudTitle.value && currentTitle) {
+        elements.cloudTitle.value = currentTitle;
+        elements.cloudAbstract.value = currentAbstract;
+        updateTextareaCounters();
+    } else if (targetId === 'tab-recommender' && !elements.paperTitle.value && currentTitle) {
+        elements.paperTitle.value = currentTitle;
+        elements.paperAbstract.value = currentAbstract;
+        updateTextareaCounters();
+    }
+}
+
+function setupTabs() {
+    elements.navTabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            const targetId = tab.dataset.tab;
+            switchTab(targetId, false);
+            syncInputsAcrossTabs(targetId);
+        });
+    });
+
+    // Delegated click listener for all data-switch-tab buttons
+    document.addEventListener('click', (e) => {
+        const switchBtn = e.target.closest('[data-switch-tab]');
+        if (switchBtn) {
+            const targetTab = switchBtn.getAttribute('data-switch-tab');
+            switchTab(targetTab, true);
+            syncInputsAcrossTabs(targetTab);
+        }
+
+        // Delegated click listener for benchmark cards
+        const benchBtn = e.target.closest('[data-load-benchmark]');
+        if (benchBtn) {
+            const benchId = benchBtn.getAttribute('data-load-benchmark');
+            const targetTab = benchBtn.getAttribute('data-target-tab') || 'tab-recommender';
+            loadBenchmark(benchId, targetTab);
+        }
+
+        // Delegated copy button on journal cards
+        const copyJournalBtn = e.target.closest('.copy-journal-btn');
+        if (copyJournalBtn) {
+            const title = decodeURIComponent(copyJournalBtn.getAttribute('data-title') || '');
+            const issn = decodeURIComponent(copyJournalBtn.getAttribute('data-issn') || '');
+            const publisher = decodeURIComponent(copyJournalBtn.getAttribute('data-publisher') || '');
+            const textToCopy = `${title}\nPublisher: ${publisher}\nISSN: ${issn}`;
+
+            navigator.clipboard.writeText(textToCopy).then(() => {
+                showToast(`Copied journal info to clipboard: ${title.slice(0, 30)}...`, 'success');
+            }).catch(() => {
+                showToast('Failed to copy to clipboard', 'error');
+            });
+        }
+    });
+}
+
+function loadBenchmark(benchId, targetTab) {
+    const key = benchId.replace('-', '');
+    const sample = SAMPLES[key] || SAMPLES['sample1'];
+
+    if (targetTab === 'tab-recommender') {
+        elements.paperTitle.value = sample.title;
+        elements.paperAbstract.value = sample.abstract;
+        updateTextareaCounters();
+        switchTab('tab-recommender', true);
+        showToast(`Loaded benchmark into Journal Discovery`, 'info');
+    } else if (targetTab === 'tab-evaluator') {
+        elements.evalTitle.value = sample.title;
+        elements.evalAbstract.value = sample.abstract;
+        updateTextareaCounters();
+        switchTab('tab-evaluator', true);
+        showToast(`Loaded benchmark into ICML Reviewer`, 'info');
+    } else if (targetTab === 'tab-wordcloud') {
+        elements.cloudTitle.value = sample.title;
+        elements.cloudAbstract.value = sample.abstract;
+        updateTextareaCounters();
+        switchTab('tab-wordcloud', true);
+        showToast(`Loaded benchmark into Keyword Cloud`, 'info');
+    }
+}
+
+// ============================================
+// KEYBOARD SHORTCUTS (Cmd/Ctrl + Enter)
+// ============================================
+function setupKeyboardShortcuts() {
+    document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            const activeEl = document.activeElement;
+            if (activeEl && (activeEl.id === 'paperAbstract' || activeEl.id === 'paperTitle')) {
+                e.preventDefault();
+                elements.submitBtn.click();
+            } else if (activeEl && (activeEl.id === 'evalAbstract' || activeEl.id === 'evalTitle' || activeEl.id === 'evalFullText')) {
+                e.preventDefault();
+                elements.evalSubmitBtn.click();
+            } else if (activeEl && (activeEl.id === 'cloudAbstract' || activeEl.id === 'cloudTitle' || activeEl.id === 'cloudTopK')) {
+                e.preventDefault();
+                elements.cloudSubmitBtn.click();
+            }
+        }
+    });
+}
+
+// ============================================
+// DATABASE STATUS & SETTINGS MODAL
+// ============================================
+async function updateDatabaseStatus() {
+    try {
+        const response = await fetch('/api/database/status');
+        const data = await response.json();
+        state.dbStatus = data;
+
+        // Render status bar badge
+        if (data.is_valid && data.journal_count > 0) {
+            const daysAgo = data.days_since_sync !== null ? `${data.days_since_sync}d ago` : 'recently';
+            const nextSync = typeof data.days_until_sync === 'number' ? `Next check in ${data.days_until_sync}d` : data.days_until_sync;
+            elements.dbStatusBadge.innerHTML = `
+                <span class="status-dot status-dot--active"></span>
+                <span>Offline Database Ready (${data.journal_count.toLocaleString()} journals cached | Synced: ${daysAgo} | ${nextSync})</span>
+            `;
+        } else if (data.syncing) {
+            elements.dbStatusBadge.innerHTML = `
+                <span class="status-dot status-dot--warning"></span>
+                <span>Synchronizing OpenAlex Database...</span>
+            `;
+        } else {
+            elements.dbStatusBadge.innerHTML = `
+                <span class="status-dot status-dot--warning"></span>
+                <span>Database Needs Initial Sync</span>
+            `;
+        }
+
+        // Modal fields
+        if (elements.modalJournalCount) elements.modalJournalCount.textContent = data.journal_count ? data.journal_count.toLocaleString() : '0';
+        if (elements.modalLastSync) elements.modalLastSync.textContent = data.last_synced_at ? new Date(data.last_synced_at).toLocaleString() : 'Never';
+        if (elements.modalNextSync) {
+            elements.modalNextSync.textContent = typeof data.days_until_sync === 'number'
+                ? `In ~${data.days_until_sync} days`
+                : (data.days_until_sync || 'Never');
+        }
+    } catch (err) {
+        console.error('Failed to update DB status:', err);
+    }
+}
+
+function setupSettingsModal() {
+    elements.openSettingsBtn.addEventListener('click', async () => {
+        elements.settingsModal.classList.remove('hidden');
+        try {
+            const res = await fetch('/api/database/settings');
+            const data = await res.json();
+            elements.syncIntervalSelect.value = data.sync_interval_days;
+            elements.autoSyncCheck.checked = data.auto_sync_enabled;
+        } catch (e) {
+            console.error('Error fetching settings:', e);
+        }
+    });
+
+    elements.closeSettingsModalBtn.addEventListener('click', () => {
+        elements.settingsModal.classList.add('hidden');
+    });
+
+    elements.cancelSettingsBtn.addEventListener('click', () => {
+        elements.settingsModal.classList.add('hidden');
+    });
+
+    elements.saveSettingsBtn.addEventListener('click', async () => {
+        const interval = parseInt(elements.syncIntervalSelect.value, 10);
+        const autoSync = elements.autoSyncCheck.checked;
+
+        try {
+            const res = await fetch('/api/database/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sync_interval_days: interval,
+                    auto_sync_enabled: autoSync,
+                }),
+            });
+            if (res.ok) {
+                elements.settingsModal.classList.add('hidden');
+                updateDatabaseStatus();
+                showToast('Database settings saved successfully!', 'success');
+            } else {
+                showToast('Failed to save settings', 'error');
+            }
+        } catch (e) {
+            showToast('Error saving settings: ' + e.message, 'error');
+        }
+    });
+
+    elements.manualSyncBtn.addEventListener('click', async () => {
+        if (!confirm('This will fetch the latest journals from OpenAlex and re-index the FAISS vector space. Continue?')) {
+            return;
+        }
+        elements.manualSyncBtn.disabled = true;
+        elements.manualSyncBtn.textContent = 'Sync in Progress...';
+        showToast('OpenAlex sync initiated in background...', 'info');
+
+        try {
+            const res = await fetch('/api/database/sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ force: true }),
+            });
+            const data = await res.json();
+            showToast(data.message || 'Sync initiated!', 'success');
+            setTimeout(updateDatabaseStatus, 2000);
+        } catch (e) {
+            showToast('Sync trigger failed: ' + e.message, 'error');
+        } finally {
+            elements.manualSyncBtn.disabled = false;
+            elements.manualSyncBtn.textContent = 'Sync With OpenAlex Now (Re-Index Database)';
+        }
+    });
+}
+
+// ============================================
+// TAB 1: RECOMMENDER LOGIC
+// ============================================
+function populateDomains(domains) {
+    if (!elements.domainsFilter) return;
+    const current = elements.domainsFilter.value;
+    elements.domainsFilter.innerHTML = '<option value="">All Domains</option>';
+    domains.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = d;
+        elements.domainsFilter.appendChild(opt);
+    });
+    elements.domainsFilter.value = current;
 }
 
 function getSelectedFilters() {
-    const indexingCheckboxes = document.querySelectorAll('input[name="indexing"]:checked');
-    const domainCheckboxes = document.querySelectorAll('input[name="domain"]:checked');
-    const ambitionRadio = document.querySelector('input[name="ambition"]:checked');
+    const ambitionInput = document.querySelector('input[name="ambition"]:checked');
+    const ambition = ambitionInput ? ambitionInput.value : 'balanced';
+
+    const domain = elements.domainsFilter.value;
+    const tierMin = elements.tierMin.value;
+    const nResults = parseInt(elements.numResults.value, 10) || 5;
+
+    const pubTypeBoxes = document.querySelectorAll('#pubTypeFilters input[type="checkbox"]:checked');
+    const pubTypes = Array.from(pubTypeBoxes).map(b => b.value);
 
     return {
-        indexing: Array.from(indexingCheckboxes).map(cb => cb.value),
-        domains: Array.from(domainCheckboxes).map(cb => cb.value),
-        top_k: parseInt(elements.numResults.value) || 5,
-        tier_min: parseFloat(elements.tierMin?.value) || 0,
-        ambition: ambitionRadio?.value || 'balanced',
+        ambition_mode: ambition,
+        domain: domain || undefined,
+        tier_min: tierMin || undefined,
+        publication_types: pubTypes.length > 0 ? pubTypes : undefined,
+        n_results: nResults,
     };
+}
+
+function renderWarnings(warnings) {
+    if (!warnings || warnings.length === 0) {
+        elements.warningsContainer.classList.add('hidden');
+        elements.warningsContainer.innerHTML = '';
+        return;
+    }
+    elements.warningsContainer.innerHTML = warnings.map(w => `
+        <div class="warning-item">
+            <span>${w}</span>
+        </div>
+    `).join('');
+    elements.warningsContainer.classList.remove('hidden');
 }
 
 function renderTopics(topics) {
@@ -107,210 +503,607 @@ function renderTopics(topics) {
         elements.topicsContainer.innerHTML = '';
         return;
     }
-
-    elements.topicsContainer.innerHTML = `
-        <span style="font-size: 0.8rem; color: var(--text-muted); margin-right: 0.5rem;">Key Topics:</span>
-        ${topics.map(t => `<span class="topic-tag">${t}</span>`).join('')}
-    `;
+    elements.topicsContainer.innerHTML = topics.map(t => `
+        <span class="topic-tag">${t}</span>
+    `).join('');
 }
 
 function renderJournalCard(journal, index) {
-    const domainsHtml = journal.domains && journal.domains.length > 0
+    const fitClass = journal.strategic_fit ? `fit-badge--${journal.strategic_fit.toLowerCase()}` : 'fit-badge--target';
+    const fitBadgeHtml = journal.strategic_fit
+        ? `<span class="fit-badge ${fitClass}" title="Strategic fit category: ${journal.strategic_fit}">${journal.strategic_fit}</span>`
+        : '';
+
+    const tierClass = journal.tier ? `tier-badge--${journal.tier.toLowerCase()}` : '';
+    const tierBadgeHtml = journal.tier
+        ? `<span class="tier-badge ${tierClass}">${journal.tier}</span>`
+        : '';
+
+    const indexingHtml = (journal.indexing && journal.indexing.length > 0)
+        ? journal.indexing.map(idx => `<span class="pub-type-badge">${idx}</span>`).join(' ')
+        : '<span class="pub-type-badge">General</span>';
+
+    const domainsHtml = (journal.domains && journal.domains.length > 0)
         ? journal.domains.slice(0, 3).map(d => `<span class="domain-tag">${d}</span>`).join('')
-        : '<span class="domain-tag">General</span>';
+        : '';
 
-    // Tier badge class
-    const tierClass = journal.tier?.includes('Q1') || journal.tier?.includes('A*') ? 'tier-badge--q1'
-        : journal.tier?.includes('Q2') || journal.tier?.includes('A/') ? 'tier-badge--q2'
-            : journal.tier?.includes('Q3') ? 'tier-badge--q3'
-                : 'tier-badge--q4';
+    const typeBadgeHtml = journal.publication_type && journal.publication_type !== 'Journal'
+        ? `<span class="pub-type-badge">${journal.publication_type}</span>`
+        : '';
 
-    // Strategic fit badge class
-    const fitClass = journal.strategic_fit === 'Reach' ? 'fit-badge--reach'
-        : journal.strategic_fit === 'Safety' ? 'fit-badge--safety'
-            : 'fit-badge--target';
+    const simScore = typeof journal.similarity_score === 'number'
+        ? (journal.similarity_score * 100).toFixed(1)
+        : ((journal.score || 0) * 100).toFixed(1);
+
+    const weightedScore = typeof journal.weighted_score === 'number'
+        ? (journal.weighted_score * 100).toFixed(1)
+        : null;
 
     return `
-        <article class="journal-card">
-            <div class="journal-card__badges">
-                <span class="tier-badge ${tierClass}">${journal.tier || 'Unknown'}</span>
-                <span class="fit-badge ${fitClass}">${journal.strategic_fit || 'Target'}</span>
-                <span class="pub-type-badge">${journal.publication_type || 'Journal'}</span>
-            </div>
+        <article class="journal-card" style="animation-delay: ${index * 80}ms">
             <div class="journal-card__header">
                 <div>
                     <h3 class="journal-card__title">
-                        ${index + 1}. ${journal.title}
+                        ${journal.title}
                         ${journal.abbr ? `<span class="journal-card__abbr">(${journal.abbr})</span>` : ''}
                     </h3>
+                    <p class="text-muted" style="font-size: 0.85rem; margin-top: 2px;">${journal.publisher || 'N/A'}</p>
                 </div>
                 <div class="journal-card__score">
-                    <span class="score-badge">${(journal.weighted_score * 100).toFixed(1)}%</span>
-                    <span class="score-label">Match Score</span>
+                    <span class="score-badge">${simScore}% match</span>
+                    ${weightedScore ? `<span class="score-label">Weighted: ${weightedScore}%</span>` : ''}
                 </div>
             </div>
-            
+
+            <div class="journal-card__badges">
+                ${fitBadgeHtml}
+                ${tierBadgeHtml}
+                ${typeBadgeHtml}
+            </div>
+
             <div class="journal-card__meta">
                 <div class="meta-item">
-                    <span class="meta-item__label">Publisher</span>
-                    <span class="meta-item__value">${journal.publisher}</span>
-                </div>
-                <div class="meta-item">
                     <span class="meta-item__label">ISSN</span>
-                    <span class="meta-item__value">${journal.issn}</span>
+                    <span class="meta-item__value">${journal.issn || 'N/A'}</span>
                 </div>
                 <div class="meta-item">
-                    <span class="meta-item__label">Tier Score</span>
-                    <span class="meta-item__value meta-item__value--success">${(journal.tier_score * 100).toFixed(0)}%</span>
-                </div>
-                <div class="meta-item">
-                    <span class="meta-item__label">Tier</span>
-                    <span class="meta-item__value">${journal.tier_label || 'Unknown'}</span>
+                    <span class="meta-item__label">Tier Rating</span>
+                    <span class="meta-item__value ${journal.tier === 'Q1' ? 'meta-item__value--success' : ''}">${journal.tier_label || journal.tier || 'Standard'}</span>
                 </div>
             </div>
-            
-            <div class="meta-item">
-                <span class="meta-item__label">Indexed In</span>
-                <span class="meta-item__value">${journal.indexing?.join(', ') || 'N/A'}</span>
+
+            <div class="mt-xs mb-sm">
+                <small class="text-muted" style="font-size: 0.72rem; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Indexing Databases:</small>
+                <div class="mt-xs">${indexingHtml}</div>
             </div>
-            
-            <div class="journal-card__domains">
-                ${domainsHtml}
-            </div>
-            
+
+            <div class="journal-card__domains">${domainsHtml}</div>
+
             <div class="journal-card__footer">
-                <span class="score-breakdown">
-                    Similarity: <strong>${(journal.similarity_score * 100).toFixed(1)}%</strong> &nbsp;|&nbsp;
-                    Tier: <strong>${(journal.tier_score * 100).toFixed(0)}%</strong>
-                </span>
-                <a href="${journal.url}" target="_blank" rel="noopener">View Journal →</a>
+                <a href="${journal.url || '#'}" target="_blank" rel="noopener noreferrer" style="font-size: 0.85rem; font-weight: 600;">
+                    Official Venue / OpenAlex Page →
+                </a>
+                <button type="button" class="btn btn--subtle btn--sm copy-journal-btn" 
+                    data-title="${encodeURIComponent(journal.title)}"
+                    data-publisher="${encodeURIComponent(journal.publisher || '')}"
+                    data-issn="${encodeURIComponent(journal.issn || '')}">
+                    Copy Citation
+                </button>
             </div>
         </article>
     `;
 }
 
-function renderResults(data) {
-    elements.resultsSection.classList.remove('hidden');
+function setupRecommender() {
+    elements.loadSample1Btn.addEventListener('click', () => {
+        elements.paperTitle.value = SAMPLES.sample1.title;
+        elements.paperAbstract.value = SAMPLES.sample1.abstract;
+        updateTextareaCounters();
+        showToast('Loaded sample manuscript: Integrated Journal Identification', 'info');
+    });
 
-    // Topics
-    renderTopics(data.topics);
+    elements.recommendForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = elements.paperTitle.value.trim();
+        const abstract = elements.paperAbstract.value.trim();
+        if (!title || !abstract) return;
 
-    // Count with ambition mode
-    elements.resultsCount.textContent = `${data.total_found} journal(s) found • ${data.ambition_mode || 'balanced'} mode`;
+        showLoading('Matching journals against local vector index...');
+        elements.submitBtn.disabled = true;
 
-    // Warnings
-    let warningsHtml = '';
-    if (data.warnings && data.warnings.length > 0) {
-        warningsHtml = `<div class="warnings-container">
-            ${data.warnings.map(w => `<div class="warning-item">${w}</div>`).join('')}
-        </div>`;
+        try {
+            const filters = getSelectedFilters();
+            const payload = { title, abstract, ...filters };
+
+            const res = await fetch('/api/recommend', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.error || 'Recommendation request failed');
+            }
+
+            const data = await res.json();
+            renderWarnings(data.warnings || []);
+            renderTopics(data.topics || []);
+
+            elements.resultsCount.textContent = `Found ${data.total_found || 0} venues`;
+            if (data.recommendations && data.recommendations.length > 0) {
+                elements.journalResults.innerHTML = data.recommendations.map((j, idx) => renderJournalCard(j, idx)).join('');
+            } else {
+                elements.journalResults.innerHTML = `
+                    <div class="empty-state">
+                        <p>No matching journals found for the specified filters.</p>
+                        <p class="text-muted mt-sm">Try broadening your tier or domain constraints.</p>
+                    </div>
+                `;
+            }
+
+            elements.resultsSection.classList.remove('hidden');
+            elements.resultsSection.scrollIntoView({ behavior: 'smooth' });
+            showToast(`Found ${data.total_found || 0} matching venues!`, 'success');
+        } catch (err) {
+            showToast('Recommendation failed: ' + err.message, 'error');
+        } finally {
+            elements.submitBtn.disabled = false;
+            hideLoading();
+        }
+    });
+}
+
+// ============================================
+// TAB 2: ICML EVALUATOR LOGIC
+// ============================================
+function drawRadarChart(radarData) {
+    const canvas = elements.radarChartCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const width = canvas.width;
+    const height = canvas.height;
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const radius = Math.min(centerX, centerY) - 40;
+    const totalAxes = radarData.length;
+    const angleStep = (Math.PI * 2) / totalAxes;
+
+    ctx.clearRect(0, 0, width, height);
+
+    // 1. Draw concentric background polygon rings
+    const levels = 5;
+    ctx.strokeStyle = 'rgba(41, 58, 79, 0.15)';
+    ctx.lineWidth = 1;
+    for (let l = 1; l <= levels; l++) {
+        const r = (radius / levels) * l;
+        ctx.beginPath();
+        for (let i = 0; i < totalAxes; i++) {
+            const angle = i * angleStep - Math.PI / 2;
+            const x = centerX + r * Math.cos(angle);
+            const y = centerY + r * Math.sin(angle);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.stroke();
     }
 
-    // Journal cards
-    if (!data.recommendations || data.recommendations.length === 0) {
-        elements.journalResults.innerHTML = `
-            ${warningsHtml}
-            <div class="empty-state">
-                <div class="empty-state__icon">📚</div>
-                <p>No journals match your criteria. Try broadening your filters.</p>
+    // 2. Draw axis spokes and labels
+    ctx.fillStyle = 'rgba(41, 58, 79, 0.75)';
+    ctx.font = '600 11px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i < totalAxes; i++) {
+        const angle = i * angleStep - Math.PI / 2;
+        const x = centerX + radius * Math.cos(angle);
+        const y = centerY + radius * Math.sin(angle);
+
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.lineTo(x, y);
+        ctx.strokeStyle = 'rgba(41, 58, 79, 0.12)';
+        ctx.stroke();
+
+        // Label offset
+        const labelX = centerX + (radius + 20) * Math.cos(angle);
+        const labelY = centerY + (radius + 20) * Math.sin(angle);
+        ctx.fillText(radarData[i].axis, labelX, labelY);
+    }
+
+    // 3. Draw radar data polygon
+    ctx.beginPath();
+    for (let i = 0; i < totalAxes; i++) {
+        const angle = i * angleStep - Math.PI / 2;
+        const normalized = Math.max(0, Math.min(1, radarData[i].score / radarData[i].full_mark));
+        const r = radius * normalized;
+        const x = centerX + r * Math.cos(angle);
+        const y = centerY + r * Math.sin(angle);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(244, 162, 97, 0.45)';
+    ctx.fill();
+    ctx.strokeStyle = '#f4a261';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // 4. Draw data point nodes
+    for (let i = 0; i < totalAxes; i++) {
+        const angle = i * angleStep - Math.PI / 2;
+        const normalized = Math.max(0, Math.min(1, radarData[i].score / radarData[i].full_mark));
+        const r = radius * normalized;
+        const x = centerX + r * Math.cos(angle);
+        const y = centerY + r * Math.sin(angle);
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#293a4f';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+    }
+}
+
+function renderEvaluationReport(report) {
+    state.currentEvalReport = report;
+
+    // 1. Decision Banner
+    elements.evalDecisionTitle.textContent = report.decision;
+    elements.evalDecisionBadge.textContent = report.decision.split(' ')[0];
+    elements.evalDecisionBadge.className = `decision-badge decision-badge--${report.decision_badge}`;
+    elements.evalDecisionBanner.className = `decision-banner decision-banner--${report.decision_badge}`;
+
+    elements.evalOverallScore.textContent = report.overall_score.toFixed(1);
+    elements.evalConfidenceText.textContent = `Reviewer Confidence: ${report.confidence} / 5 (${report.confidence >= 4 ? 'High' : 'Moderate'})`;
+
+    const m = report.metrics;
+    elements.evalWordStats.textContent = `Word Count: ${m.word_count} words | Avg Sentence: ${m.avg_sentence_len} words | Tone: ${m.academic_readability}`;
+
+    // 2. Dimension Bars
+    const dims = report.dimensions;
+    const dimKeys = Object.keys(dims);
+    elements.dimBarsContainer.innerHTML = dimKeys.map(k => {
+        const item = dims[k];
+        const fillClass = item.score >= 7.0 ? 'dim-bar-fill--high' : (item.score >= 5.5 ? 'dim-bar-fill--med' : 'dim-bar-fill--low');
+        const pct = (item.score / 10) * 100;
+        return `
+            <div class="dim-bar-item">
+                <div class="dim-bar-header">
+                    <span>${item.label}</span>
+                    <span>${item.score.toFixed(1)} / 10</span>
+                </div>
+                <div class="dim-bar-track">
+                    <div class="dim-bar-fill ${fillClass}" style="width: ${pct}%"></div>
+                </div>
+                <small class="text-muted" style="font-size: 0.75rem;">${item.feedback}</small>
             </div>
         `;
-        return;
+    }).join('');
+
+    // 3. Radar Chart
+    if (report.radar_data) {
+        drawRadarChart(report.radar_data);
     }
 
-    elements.journalResults.innerHTML = warningsHtml + data.recommendations
-        .map((j, i) => renderJournalCard(j, i))
-        .join('');
+    // 4. Strengths & Weaknesses
+    elements.evalStrengthsList.innerHTML = (report.strengths || []).map(s => `<li>${s}</li>`).join('');
+    elements.evalWeaknessesList.innerHTML = (report.weaknesses || []).map(w => `<li>${w}</li>`).join('');
+
+    // 5. ICML Checklist
+    elements.evalChecklistContainer.innerHTML = (report.checklist || []).map(c => `
+        <div class="checklist-row checklist-row--${c.status}">
+            <div>
+                <strong>${c.item}</strong>
+                <p class="text-muted" style="font-size: 0.8rem; margin-top: 2px;">${c.detail}</p>
+            </div>
+            <span class="status-pill status-pill--${c.status}">${c.status.toUpperCase()}</span>
+        </div>
+    `).join('');
+
+    elements.evalReportSection.classList.remove('hidden');
+    elements.evalReportSection.scrollIntoView({ behavior: 'smooth' });
 }
 
-function showError(message) {
-    elements.resultsSection.classList.remove('hidden');
-    elements.topicsContainer.innerHTML = '';
-    elements.resultsCount.textContent = '';
-    elements.journalResults.innerHTML = `
-        <div class="status-message status-message--error">${message}</div>
-    `;
-}
-
-// ============================================
-// EVENT HANDLERS
-// ============================================
-
-async function handleFormSubmit(event) {
-    event.preventDefault();
-
-    if (!state.isReady) {
-        showError('System is still initializing. Please wait...');
-        return;
-    }
-
-    const title = elements.paperTitle.value.trim();
-    const abstract = elements.paperAbstract.value.trim();
-
-    if (!title || !abstract) {
-        showError('Please provide both a title and abstract.');
-        return;
-    }
-
-    const filters = getSelectedFilters();
-
-    elements.submitBtn.disabled = true;
-    showLoading('Finding best journals...');
-
+async function loadEvaluationHistory() {
     try {
-        const data = await getRecommendations({
-            title,
-            abstract,
-            ...filters,
-        });
+        const res = await fetch('/api/evaluations/history?limit=10');
+        const data = await res.json();
+        elements.historyCount.textContent = data.total || 0;
 
-        renderResults(data);
-    } catch (error) {
-        showError(`Error: ${error.message}`);
-    } finally {
-        hideLoading();
-        elements.submitBtn.disabled = false;
+        if (data.history && data.history.length > 0) {
+            elements.evalHistoryList.innerHTML = data.history.map(item => `
+                <div class="history-item" data-id="${item.id}">
+                    <div>
+                        <strong>${item.title}</strong>
+                        <div class="history-meta text-muted" style="font-size: 0.75rem;">
+                            Score: ${item.overall_score}/10 | ${item.decision} | ${new Date(item.created_at).toLocaleDateString()}
+                        </div>
+                    </div>
+                    <span class="status-pill status-pill--${item.decision.toLowerCase().includes('accept') ? 'pass' : 'warning'}">
+                        ${item.overall_score}
+                    </span>
+                </div>
+            `).join('');
+
+            // Click listener on history items
+            elements.evalHistoryList.querySelectorAll('.history-item').forEach(el => {
+                el.addEventListener('click', () => {
+                    const id = parseInt(el.dataset.id, 10);
+                    const found = data.history.find(h => h.id === id);
+                    if (found) {
+                        renderEvaluationReport(found);
+                    }
+                });
+            });
+        } else {
+            elements.evalHistoryList.innerHTML = '<p class="text-muted" style="padding: 0.5rem;">No evaluations recorded yet.</p>';
+        }
+    } catch (e) {
+        console.error('Failed to load history:', e);
     }
+}
+
+function exportReviewMarkdown() {
+    const r = state.currentEvalReport;
+    if (!r) {
+        showToast('No evaluation report available to export', 'warning');
+        return;
+    }
+
+    const md = [
+        `# ICML Review Report: ${r.title}`,
+        ``,
+        `**Overall Decision:** ${r.decision} (${r.overall_score} / 10)`,
+        `**Reviewer Confidence:** ${r.confidence} / 5`,
+        `**Word Count:** ${r.metrics.word_count} words | ${r.metrics.academic_readability}`,
+        ``,
+        `---`,
+        `## 1. Multi-Axis Dimension Scores`,
+        ...Object.values(r.dimensions).map(d => `- **${d.label}:** ${d.score}/10 — ${d.feedback}`),
+        ``,
+        `---`,
+        `## 2. Identified Strengths`,
+        ...r.strengths.map(s => `- ${s}`),
+        ``,
+        `---`,
+        `## 3. Critical Weaknesses & Suggestions`,
+        ...r.weaknesses.map(w => `- ${w}`),
+        ``,
+        `---`,
+        `## 4. ICML Pre-Submission Checklist`,
+        ...r.checklist.map(c => `- [${c.status === 'pass' ? 'x' : ' '}] **${c.item}** (${c.status.toUpperCase()}): ${c.detail}`),
+    ].join('\n');
+
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ICML_Review_${r.title.slice(0, 25).replace(/\s+/g, '_')}.md`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('Exported review report as Markdown (.md)', 'success');
+}
+
+function setupEvaluator() {
+    elements.loadSample2Btn.addEventListener('click', () => {
+        elements.evalTitle.value = SAMPLES.sample2.title;
+        elements.evalAbstract.value = SAMPLES.sample2.abstract;
+        updateTextareaCounters();
+        showToast('Loaded BraTS U-Net benchmark into form', 'info');
+    });
+
+    elements.toggleHistoryBtn.addEventListener('click', () => {
+        elements.evalHistoryDrawer.classList.toggle('hidden');
+    });
+
+    elements.closeHistoryBtn.addEventListener('click', () => {
+        elements.evalHistoryDrawer.classList.add('hidden');
+    });
+
+    elements.exportMarkdownBtn.addEventListener('click', exportReviewMarkdown);
+
+    if (elements.copyMarkdownBtn) {
+        elements.copyMarkdownBtn.addEventListener('click', () => {
+            const r = state.currentEvalReport;
+            if (!r) {
+                showToast('No evaluation report available to copy', 'warning');
+                return;
+            }
+            const md = [
+                `# ICML Review Report: ${r.title}`,
+                ``,
+                `**Overall Decision:** ${r.decision} (${r.overall_score} / 10)`,
+                `**Reviewer Confidence:** ${r.confidence} / 5`,
+                `**Word Count:** ${r.metrics.word_count} words | ${r.metrics.academic_readability}`,
+                ``,
+                `---`,
+                `## 1. Multi-Axis Dimension Scores`,
+                ...Object.values(r.dimensions).map(d => `- **${d.label}:** ${d.score}/10 — ${d.feedback}`),
+                ``,
+                `---`,
+                `## 2. Identified Strengths`,
+                ...r.strengths.map(s => `- ${s}`),
+                ``,
+                `---`,
+                `## 3. Critical Weaknesses & Suggestions`,
+                ...r.weaknesses.map(w => `- ${w}`),
+            ].join('\n');
+
+            navigator.clipboard.writeText(md).then(() => {
+                showToast('Review report copied to clipboard!', 'success');
+            }).catch(() => {
+                showToast('Failed to copy to clipboard', 'error');
+            });
+        });
+    }
+
+    elements.evalForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = elements.evalTitle.value.trim();
+        const abstract = elements.evalAbstract.value.trim();
+        const fullText = elements.evalFullText.value.trim();
+
+        if (!title && !abstract) return;
+
+        showLoading('Evaluating manuscript against ICML dimensions...');
+        elements.evalSubmitBtn.disabled = true;
+
+        try {
+            const res = await fetch('/api/rate-paper', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title, abstract, full_text: fullText }),
+            });
+
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.error || 'Evaluation failed');
+            }
+
+            const data = await res.json();
+            renderEvaluationReport(data);
+            loadEvaluationHistory();
+            showToast(`Evaluation completed! Score: ${data.overall_score}/10 (${data.decision})`, 'success');
+        } catch (err) {
+            showToast('Evaluation failed: ' + err.message, 'error');
+        } finally {
+            elements.evalSubmitBtn.disabled = false;
+            hideLoading();
+        }
+    });
+}
+
+// ============================================
+// TAB 3: HYBRID KEYWORD CLOUD LOGIC
+// ============================================
+function renderWordCloud(keywords) {
+    if (!keywords || keywords.length === 0) {
+        elements.wordCloudBox.innerHTML = '<p class="text-muted">No keywords extracted.</p>';
+        elements.keywordsTableBody.innerHTML = '';
+        return;
+    }
+
+    // 1. Render tags in visual cloud
+    elements.wordCloudBox.innerHTML = keywords.map(kw => {
+        const catClass = kw.category.toLowerCase().includes('method') ? 'cloud-tag--method'
+            : (kw.category.toLowerCase().includes('empirical') || kw.category.toLowerCase().includes('metric') ? 'cloud-tag--metric'
+            : (kw.category.toLowerCase().includes('domain') || kw.category.toLowerCase().includes('app') ? 'cloud-tag--domain' : 'cloud-tag--general'));
+
+        return `
+            <span class="cloud-tag ${catClass}" style="font-size: ${kw.size}px;" title="Weight: ${kw.weight} | Category: ${kw.category}">
+                ${kw.text}
+            </span>
+        `;
+    }).join('');
+
+    // 2. Render details table
+    elements.keywordsTableBody.innerHTML = keywords.map((kw, i) => `
+        <tr>
+            <td><strong>#${i + 1}</strong></td>
+            <td><strong>${kw.text}</strong></td>
+            <td><span class="legend-chip legend-chip--${kw.category.toLowerCase().includes('method') ? 'method' : (kw.category.toLowerCase().includes('metric') ? 'metric' : 'domain')}">${kw.category}</span></td>
+            <td><strong>${(kw.weight * 100).toFixed(1)}%</strong></td>
+            <td>${(kw.yake_score * 100).toFixed(1)}%</td>
+            <td>${(kw.tfidf_score * 100).toFixed(1)}%</td>
+            <td>${kw.semantic_score !== null ? `${(kw.semantic_score * 100).toFixed(1)}%` : 'N/A'}</td>
+        </tr>
+    `).join('');
+
+    elements.wordcloudResults.classList.remove('hidden');
+    elements.wordcloudResults.scrollIntoView({ behavior: 'smooth' });
+}
+
+function setupWordCloud() {
+    if (elements.copyKeywordsBtn) {
+        elements.copyKeywordsBtn.addEventListener('click', () => {
+            const rows = document.querySelectorAll('#keywordsTableBody tr');
+            if (!rows.length) {
+                showToast('No keywords available to copy', 'warning');
+                return;
+            }
+            let csv = 'Rank,Keyphrase,Category,Composite Weight,YAKE Score,TF-IDF Score,Semantic Sim\n';
+            rows.forEach(r => {
+                const cols = Array.from(r.querySelectorAll('td')).map(c => `"${c.textContent.trim()}"`);
+                csv += cols.join(',') + '\n';
+            });
+            navigator.clipboard.writeText(csv).then(() => {
+                showToast('Keywords CSV copied to clipboard!', 'success');
+            }).catch(() => {
+                showToast('Failed to copy keywords', 'error');
+            });
+        });
+    }
+
+    elements.wordcloudForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = elements.cloudTitle.value.trim();
+        const abstract = elements.cloudAbstract.value.trim();
+        const topK = parseInt(elements.cloudTopK.value, 10) || 30;
+
+        if (!title && !abstract) return;
+
+        showLoading('Extracting hybrid YAKE + TF-IDF + Embedding keywords...');
+        elements.cloudSubmitBtn.disabled = true;
+
+        try {
+            const res = await fetch('/api/keywords/wordcloud', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title, abstract, top_k: topK }),
+            });
+
+            if (!res.ok) {
+                const err = await res.json();
+                throw new Error(err.error || 'Keyword extraction failed');
+            }
+
+            const data = await res.json();
+            renderWordCloud(data.keywords || []);
+            showToast(`Extracted ${(data.keywords || []).length} keywords!`, 'success');
+        } catch (err) {
+            showToast('Failed to generate word cloud: ' + err.message, 'error');
+        } finally {
+            elements.cloudSubmitBtn.disabled = false;
+            hideLoading();
+        }
+    });
 }
 
 // ============================================
 // INITIALIZATION
 // ============================================
+async function initApp() {
+    setupTabs();
+    setupCounterListeners();
+    setupKeyboardShortcuts();
+    setupSettingsModal();
+    setupRecommender();
+    setupEvaluator();
+    setupWordCloud();
 
-async function pollStatus() {
-    showLoading('Initializing AI models...');
-
-    const maxAttempts = 60; // ~2 minutes
-    let attempts = 0;
-
-    while (attempts < maxAttempts) {
-        const status = await checkStatus();
-
-        if (status.init_error) {
-            elements.loadingText.textContent = `Error: ${status.init_error}`;
-            return;
+    // Check system status
+    try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        if (data.domains) {
+            state.domains = data.domains;
+            populateDomains(data.domains);
         }
-
-        if (status.init_complete) {
-            state.isReady = true;
-            state.domains = status.domains || [];
-            populateDomains(state.domains);
-            hideLoading();
-            console.log(`Loaded ${status.journal_count} journals`);
-            return;
-        }
-
-        elements.loadingText.textContent = `Initializing... (${status.journal_count || 0} journals loaded)`;
-
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        attempts++;
+    } catch (e) {
+        console.warn('Initial status fetch error:', e);
     }
 
-    elements.loadingText.textContent = 'Initialization timed out. Please refresh.';
+    updateDatabaseStatus();
+    loadEvaluationHistory();
+
+    // Periodic status refresh every 15s
+    setInterval(updateDatabaseStatus, 15000);
 }
 
-// Start
-document.addEventListener('DOMContentLoaded', () => {
-    elements.recommendForm.addEventListener('submit', handleFormSubmit);
-    pollStatus();
-});
+document.addEventListener('DOMContentLoaded', initApp);

@@ -5,182 +5,769 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description"
-        content="AI-powered journal recommendation system for academic researchers. Find the best journals for your research paper.">
-    <title>AI Journal Recommender</title>
+        content="LucidPaper: Decentralized academic research suite with offline-first semantic journal matching, ICML manuscript evaluation, and hybrid concept intelligence.">
+    <title>LucidPaper — Academic Research & Journal Suite</title>
 
-    <!-- Google Fonts: Inter -->
+    <!-- Google Fonts: Inter & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 
 <body>
     <!-- Loading Overlay -->
-    <div id="loadingOverlay" class="loading-overlay">
+    <div id="loadingOverlay" class="loading-overlay hidden">
         <div class="spinner"></div>
-        <p class="loading-text" id="loadingText">Initializing models...</p>
+        <p class="loading-text" id="loadingText">Processing...</p>
     </div>
 
-    <!-- Header -->
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <!-- Offline & Sync Status Banner -->
+    <div class="top-status-bar">
+        <div class="container top-status-bar__inner">
+            <div class="status-indicator" id="dbStatusBadge">
+                <span class="status-dot status-dot--active"></span>
+                <span id="dbStatusText">Checking Offline Database...</span>
+            </div>
+            <div class="top-status-bar__actions">
+                <span class="badge-tag">Local FAISS Engine</span>
+                <button type="button" class="btn btn--subtle btn--sm" id="openSettingsBtn">
+                    Database Settings
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Header & Suite Navigation -->
     <header class="header">
         <div class="header__title">
-            <span style="font-size: 1.75rem;"></span>
-            <h1>AI Journal Recommender</h1>
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="LucidPaper Logo" class="header__logo-img">
+            <h1>LucidPaper</h1>
         </div>
-        <p class="header__subtitle">Enter your paper details to discover the best-fit journals using AI-powered semantic
-            matching.</p>
+        <p class="header__subtitle">Hardware-accelerated, privacy-preserving research suite with semantic journal matching and ICML manuscript evaluation.</p>
+
+        <!-- Navigation Tabs -->
+        <nav class="nav-tabs" aria-label="Suite Navigation">
+            <button type="button" class="nav-tab nav-tab--active" data-tab="tab-overview">
+                Suite Overview
+            </button>
+            <button type="button" class="nav-tab" data-tab="tab-recommender">
+                Journal Discovery
+            </button>
+            <button type="button" class="nav-tab" data-tab="tab-evaluator">
+                ICML Paper Evaluation
+            </button>
+            <button type="button" class="nav-tab" data-tab="tab-wordcloud">
+                Hybrid Keyword Cloud
+            </button>
+        </nav>
     </header>
 
-    <!-- Main Content -->
+    <!-- Main Container -->
     <div class="container">
-        <div class="main-content">
-            <!-- Left: Input Form -->
-            <section class="input-section">
-                <div class="card card--elevated">
-                    <div class="card__header">
-                        <h2>Paper Details</h2>
-                    </div>
 
-                    <form id="recommendForm">
-                        <div class="form-group">
-                            <label for="paperTitle" class="form-label">Paper Title</label>
-                            <input type="text" id="paperTitle" class="form-input"
-                                placeholder="e.g., Deep Learning for Medical Image Segmentation" required>
-                        </div>
+        <!-- ======================================================== -->
+        <!-- TAB 0: SUITE OVERVIEW & LANDING PAGE -->
+        <!-- ======================================================== -->
+        <div id="tab-overview" class="tab-pane tab-pane--active">
+            <!-- Hero Showcase -->
+            <section class="landing-hero">
+                <div class="landing-hero__badge">
+                    <span class="signal-indicator signal-indicator--positive"></span>
+                    <span>100% Offline-First Architecture • Zero Cloud Data Leakage</span>
+                </div>
+                <h1 class="landing-hero__title">
+                    Decentralized Journal Discovery & ICML Peer Review Intelligence
+                </h1>
+                <p class="landing-hero__desc">
+                    Accelerate your publication lifecycle with privacy-preserving vector search across 1,000+ top-tier venues, rigorous ICML pre-submission evaluations, and tri-factor concept graph extraction — running entirely on your local machine.
+                </p>
 
-                        <div class="form-group">
-                            <label for="paperAbstract" class="form-label">Abstract</label>
-                            <textarea id="paperAbstract" class="form-textarea"
-                                placeholder="Paste your paper abstract here..." required></textarea>
-                        </div>
-
-                        <button type="submit" class="btn btn--primary btn--full" id="submitBtn">
-                            <span>Suggest Journals</span>
-                        </button>
-                    </form>
+                <!-- Primary Call-to-Action Bar -->
+                <div class="landing-hero__actions">
+                    <button type="button" class="btn btn--primary btn--lg" data-switch-tab="tab-recommender">
+                        Launch Journal Discovery
+                    </button>
+                    <button type="button" class="btn btn--secondary btn--lg" data-switch-tab="tab-evaluator">
+                        Run ICML Paper Evaluation
+                    </button>
+                    <button type="button" class="btn btn--subtle btn--lg" data-switch-tab="tab-wordcloud">
+                        Explore Keyword Cloud
+                    </button>
                 </div>
 
-                <!-- Results Section -->
-                <div id="resultsSection" class="results-section hidden">
-                    <div class="results-header">
-                        <h2>Recommendations</h2>
-                        <span id="resultsCount" class="text-muted"></span>
+                <!-- Skeuomorphic Telemetry Plaque -->
+                <div class="telemetry-bar">
+                    <div class="telemetry-item">
+                        <span class="telemetry-item__val">1,000+</span>
+                        <span class="telemetry-item__lbl">Indexed Venues</span>
+                        <small class="telemetry-item__sub">Scopus / OpenAlex Q1-Q4</small>
                     </div>
-
-                    <!-- Key Topics -->
-                    <div id="topicsContainer" class="topics-container"></div>
-
-                    <!-- Journal Cards -->
-                    <div id="journalResults"></div>
+                    <div class="telemetry-divider"></div>
+                    <div class="telemetry-item">
+                        <span class="telemetry-item__val">&lt; 0.6s</span>
+                        <span class="telemetry-item__lbl">Cold Vector Match</span>
+                        <small class="telemetry-item__sub">FAISS Hardware Accelerated</small>
+                    </div>
+                    <div class="telemetry-divider"></div>
+                    <div class="telemetry-item">
+                        <span class="telemetry-item__val">5-Axis</span>
+                        <span class="telemetry-item__lbl">ICML Review Rubric</span>
+                        <small class="telemetry-item__sub">Novelty, Rigor, Radar Profile</small>
+                    </div>
+                    <div class="telemetry-divider"></div>
+                    <div class="telemetry-item">
+                        <span class="telemetry-item__val">100%</span>
+                        <span class="telemetry-item__lbl">Local & Private</span>
+                        <small class="telemetry-item__sub">Zero Manuscript Uploads</small>
+                    </div>
                 </div>
             </section>
 
-            <!-- Right: Sidebar Filters -->
-            <aside class="sidebar">
-                <div class="card">
-                    <div class="card__header">
-                        <h3>Filters</h3>
-                    </div>
+            <!-- Three Core Pillars Section -->
+            <section class="landing-section">
+                <div class="section-title-wrap">
+                    <span class="section-eyebrow">Integrated Capabilities</span>
+                    <h2 class="section-heading">Three Purpose-Built Academic Engines</h2>
+                    <p class="section-subheading">Engineered for researchers, lab directors, and authors preparing manuscripts for top conferences and high-impact journals.</p>
+                </div>
 
-                    <!-- Number of Results -->
-                    <div class="filter-section">
-                        <p class="filter-section__title">Results</p>
-                        <div class="form-group">
-                            <input type="number" id="numResults" class="form-input" value="5" min="1" max="10">
+                <div class="pillars-grid">
+                    <!-- Pillar 1 -->
+                    <div class="card pillar-card">
+                        <div class="pillar-card__badge">Matching Engine</div>
+                        <h3 class="pillar-card__title">Strategic Journal Discovery</h3>
+                        <p class="pillar-card__desc">
+                            High-dimensional FAISS semantic search matched against curated international venues. Generates intelligent submission recommendations categorized into Reach, Target, and Safety tiers.
+                        </p>
+                        <ul class="pillar-card__features">
+                            <li>Semantic cosine similarity via sentence-transformers</li>
+                            <li>OpenAlex citation counts, h-index, and Q1-Q4 classification</li>
+                            <li>Publication type filtering (Journals, Conferences, Repositories)</li>
+                        </ul>
+                        <div class="pillar-card__footer">
+                            <button type="button" class="btn btn--primary btn--full" data-switch-tab="tab-recommender">
+                                Open Journal Discovery →
+                            </button>
                         </div>
                     </div>
 
+                    <!-- Pillar 2 -->
+                    <div class="card pillar-card pillar-card--featured">
+                        <div class="pillar-card__badge pillar-card__badge--featured">Conference Benchmark</div>
+                        <h3 class="pillar-card__title">ICML Manuscript Reviewer</h3>
+                        <p class="pillar-card__desc">
+                            Simulated peer-review audit calibrated against premier machine learning conference criteria. Evaluates novelty, empirical rigor, and linguistic precision before actual submission.
+                        </p>
+                        <ul class="pillar-card__features">
+                            <li>Interactive 5-Axis Acceptance Radar Chart</li>
+                            <li>Identified strengths and critical weakness breakdowns</li>
+                            <li>ICML pre-submission checklist and Markdown report export</li>
+                        </ul>
+                        <div class="pillar-card__footer">
+                            <button type="button" class="btn btn--secondary btn--full" data-switch-tab="tab-evaluator">
+                                Evaluate Manuscript →
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Pillar 3 -->
+                    <div class="card pillar-card">
+                        <div class="pillar-card__badge">Concept Intelligence</div>
+                        <h3 class="pillar-card__title">Hybrid Concept Cloud</h3>
+                        <p class="pillar-card__desc">
+                            Tri-factor extraction combining statistical n-gram YAKE scoring, corpus-wide TF-IDF weights, and deep Sentence-Transformers semantic embeddings for deep concept mapping.
+                        </p>
+                        <ul class="pillar-card__features">
+                            <li>Four thematic categories (Method, Metric, Domain, General)</li>
+                            <li>Interactive cloud canvas with hover scaling</li>
+                            <li>Exportable multi-weight keyword breakdown table</li>
+                        </ul>
+                        <div class="pillar-card__footer">
+                            <button type="button" class="btn btn--primary btn--full" data-switch-tab="tab-wordcloud">
+                                Extract Concept Cloud →
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- How It Works Section -->
+            <section class="landing-section">
+                <div class="section-title-wrap">
+                    <span class="section-eyebrow">Publication Pipeline</span>
+                    <h2 class="section-heading">How LucidPaper Works in 3 Steps</h2>
+                </div>
+
+                <div class="workflow-grid">
+                    <div class="card workflow-step">
+                        <div class="workflow-step__num">1</div>
+                        <h4>Input Title & Abstract</h4>
+                        <p>Paste your draft abstract, title, or full manuscript text. Or test instantly using one of the pre-configured clinical and deep learning benchmarks.</p>
+                    </div>
+                    <div class="card workflow-step">
+                        <div class="workflow-step__num">2</div>
+                        <h4>Local Vector & Heuristic Processing</h4>
+                        <p>Local SQLite & FAISS vector search retrieves matching venues in under 600ms, while our ICML evaluator grades structure, metrics, and novelty on-device.</p>
+                    </div>
+                    <div class="card workflow-step">
+                        <div class="workflow-step__num">3</div>
+                        <h4>Act on Decisions & Export Reports</h4>
+                        <p>Target optimal acceptance tiers, address identified weaknesses before peer submission, and export referee reports directly in Markdown (.md).</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Interactive Quick-Start Benchmarks -->
+            <section class="landing-section">
+                <div class="section-title-wrap">
+                    <span class="section-eyebrow">Instant Demos</span>
+                    <h2 class="section-heading">Try with Peer-Reviewed Benchmarks</h2>
+                    <p class="section-subheading">Select any benchmark paper below to automatically load the manuscript and launch the analysis.</p>
+                </div>
+
+                <div class="benchmarks-grid">
+                    <div class="card benchmark-card">
+                        <div class="benchmark-card__header">
+                            <span class="fit-badge fit-badge--target">Biomedical AI</span>
+                            <span class="pub-type-badge">BraTS 2020</span>
+                        </div>
+                        <h4 class="benchmark-card__title">Multi-Scale Attention U-Net for Brain Lesion Segmentation</h4>
+                        <p class="benchmark-card__snippet">
+                            Evaluates channel-spatial attention gates on 3D MRI scans achieving 0.892 Dice similarity...
+                        </p>
+                        <div class="btn-group mt-sm">
+                            <button type="button" class="btn btn--secondary btn--sm btn--full" data-load-benchmark="sample-2" data-target-tab="tab-evaluator">
+                                Run in ICML Reviewer
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="card benchmark-card">
+                        <div class="benchmark-card__header">
+                            <span class="fit-badge fit-badge--safety">Computer Science</span>
+                            <span class="pub-type-badge">NLP & Privacy</span>
+                        </div>
+                        <h4 class="benchmark-card__title">Integrated Journal Identification & Proofreading Suite</h4>
+                        <p class="benchmark-card__snippet">
+                            Decentralized privacy-preserving neural proofreading and semantic matching with OpenAlex...
+                        </p>
+                        <div class="btn-group mt-sm">
+                            <button type="button" class="btn btn--primary btn--sm btn--full" data-load-benchmark="sample-1" data-target-tab="tab-recommender">
+                                Recommend Journals
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="card benchmark-card">
+                        <div class="benchmark-card__header">
+                            <span class="fit-badge fit-badge--reach">Cybersecurity</span>
+                            <span class="pub-type-badge">Edge IoT</span>
+                        </div>
+                        <h4 class="benchmark-card__title">Lightweight Cryptography & Deep Autoencoder Intrusion Detection</h4>
+                        <p class="benchmark-card__snippet">
+                            Elliptic curve authenticated key exchange with semi-supervised anomaly detection on TON_IoT...
+                        </p>
+                        <div class="btn-group mt-sm">
+                            <button type="button" class="btn btn--primary btn--sm btn--full" data-load-benchmark="sample-3" data-target-tab="tab-wordcloud">
+                                Extract Concept Cloud
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="card benchmark-card">
+                        <div class="benchmark-card__header">
+                            <span class="fit-badge fit-badge--reach">Materials Science</span>
+                            <span class="pub-type-badge">Renewables</span>
+                        </div>
+                        <h4 class="benchmark-card__title">Perovskite Solar Cells Enhanced by 2D MXene Interlayers</h4>
+                        <p class="benchmark-card__snippet">
+                            Titanium carbide MXene flakes passivating defects to achieve 23.4% power conversion efficiency...
+                        </p>
+                        <div class="btn-group mt-sm">
+                            <button type="button" class="btn btn--primary btn--sm btn--full" data-load-benchmark="sample-4" data-target-tab="tab-recommender">
+                                Recommend Journals
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ======================================================== -->
+        <!-- TAB 1: JOURNAL DISCOVERY -->
+        <!-- ======================================================== -->
+        <div id="tab-recommender" class="tab-pane">
+            <div class="main-content">
+                <!-- Left: Input Form -->
+                <section class="input-section">
+                    <div class="card card--elevated">
+                        <div class="card__header">
+                            <h2>Paper Details</h2>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn--subtle btn--sm" data-switch-tab="tab-overview">
+                                    ← Overview
+                                </button>
+                                <button type="button" class="btn btn--subtle btn--sm" id="loadSample1Btn">
+                                    Load Sample Paper
+                                </button>
+                            </div>
+                        </div>
+
+                        <form id="recommendForm">
+                            <div class="form-group">
+                                <label for="paperTitle" class="form-label">Paper Title</label>
+                                <input type="text" id="paperTitle" class="form-input"
+                                    placeholder="e.g., Deep Learning for Medical Image Segmentation" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="paperAbstract" class="form-label">Abstract</label>
+                                <textarea id="paperAbstract" class="form-textarea" rows="6"
+                                    placeholder="Paste your paper abstract here..." required></textarea>
+                                <div class="textarea-footer">
+                                    <span class="text-muted" id="paperAbstractCounter">0 words | 0 characters</span>
+                                    <span class="shortcut-hint"><kbd>Cmd</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to submit</span>
+                                </div>
+                            </div>
+
+                            <div class="btn-group">
+                                <button type="submit" class="btn btn--primary btn--full" id="submitBtn">
+                                    <span>Suggest Journals</span>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Recommendation Results Section -->
+                    <div id="resultsSection" class="results-section hidden">
+                        <div class="results-header">
+                            <h2>Recommendations</h2>
+                            <span id="resultsCount" class="text-muted"></span>
+                        </div>
+
+                        <!-- Warnings Container -->
+                        <div id="warningsContainer" class="warnings-container hidden"></div>
+
+                        <!-- Key Topics -->
+                        <div id="topicsContainer" class="topics-container"></div>
+
+                        <!-- Journal Cards -->
+                        <div id="journalResults"></div>
+                    </div>
+                </section>
+
+                <!-- Right: Filter Sidebar -->
+                <aside class="sidebar">
                     <!-- Ambition Mode -->
-                    <div class="filter-section">
-                        <p class="filter-section__title">Ambition Mode</p>
-                        <div class="radio-group">
+                    <div class="card">
+                        <div class="card__header">
+                            <h3>Ambition Profile</h3>
+                        </div>
+                        <div class="radio-group" id="ambitionGroup">
                             <label class="radio-label">
-                                <input type="radio" name="ambition" value="conservative">
+                                <input type="radio" name="ambition" value="reach">
                                 <span class="radio-text">
-                                    <strong>Conservative</strong>
-                                    <small>Prioritize similarity (safer options)</small>
+                                    <strong>Reach Higher</strong>
+                                    <small>Prioritize top-tier venues & prestige</small>
                                 </span>
                             </label>
                             <label class="radio-label">
                                 <input type="radio" name="ambition" value="balanced" checked>
                                 <span class="radio-text">
-                                    <strong>Balanced</strong>
-                                    <small>Mix of fit and prestige</small>
+                                    <strong>Balanced Match</strong>
+                                    <small>Optimal mix of fit and impact</small>
                                 </span>
                             </label>
                             <label class="radio-label">
-                                <input type="radio" name="ambition" value="ambitious">
+                                <input type="radio" name="ambition" value="safe">
                                 <span class="radio-text">
-                                    <strong>Ambitious</strong>
-                                    <small>Prioritize top-tier venues</small>
+                                    <strong>Safe Bet</strong>
+                                    <small>Maximize acceptance probability</small>
                                 </span>
                             </label>
                         </div>
                     </div>
 
-                    <!-- Minimum Tier -->
-                    <div class="filter-section">
-                        <p class="filter-section__title">Minimum Tier</p>
-                        <select id="tierMin" class="form-select">
-                            <option value="0">All tiers</option>
-                            <option value="0.25">B/Q3 and above</option>
-                            <option value="0.45">A/Q2 and above</option>
-                            <option value="0.7">A*/Q1 only</option>
-                        </select>
-                    </div>
+                    <!-- Filter Controls -->
+                    <div class="card mt-md">
+                        <div class="card__header">
+                            <h3>Filters</h3>
+                        </div>
 
-                    <!-- Indexing Filter -->
-                    <div class="filter-section">
-                        <p class="filter-section__title">Require Indexing In</p>
-                        <div class="checkbox-group">
-                            <label class="checkbox-label">
-                                <input type="checkbox" name="indexing" value="Scopus"> Scopus
-                            </label>
-                            <label class="checkbox-label">
-                                <input type="checkbox" name="indexing" value="Web of Science"> Web of Science
-                            </label>
-                            <label class="checkbox-label">
-                                <input type="checkbox" name="indexing" value="UGC CARE"> UGC CARE
-                            </label>
-                            <label class="checkbox-label">
-                                <input type="checkbox" name="indexing" value="Google Scholar"> Google Scholar
-                            </label>
+                        <!-- Research Domain Filter -->
+                        <div class="filter-section">
+                            <label for="domainsFilter" class="filter-section__title">Research Domain</label>
+                            <select id="domainsFilter" class="form-select">
+                                <option value="">All Domains</option>
+                            </select>
+                        </div>
+
+                        <!-- Publication Type Filter -->
+                        <div class="filter-section">
+                            <label class="filter-section__title">Publication Type</label>
+                            <div class="checkbox-group" id="pubTypeFilters">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" value="journal" checked>
+                                    <span>Journals</span>
+                                </label>
+                                <label class="checkbox-label">
+                                    <input type="checkbox" value="conference" checked>
+                                    <span>Conferences / Proceedings</span>
+                                </label>
+                                <label class="checkbox-label">
+                                    <input type="checkbox" value="repository" checked>
+                                    <span>Repositories / Preprints</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Minimum Tier -->
+                        <div class="filter-section">
+                            <label for="tierMin" class="filter-section__title">Minimum Tier</label>
+                            <select id="tierMin" class="form-select">
+                                <option value="">Any Tier</option>
+                                <option value="Q1">Q1 Only</option>
+                                <option value="Q2">Q2 and above</option>
+                                <option value="Q3">Q3 and above</option>
+                                <option value="Q4">Q4 and above</option>
+                            </select>
+                        </div>
+
+                        <!-- Results Count -->
+                        <div class="filter-section">
+                            <label for="numResults" class="filter-section__title">Results Count</label>
+                            <select id="numResults" class="form-select">
+                                <option value="5" selected>Top 5</option>
+                                <option value="10">Top 10</option>
+                                <option value="15">Top 15</option>
+                                <option value="20">Top 20</option>
+                            </select>
                         </div>
                     </div>
 
-                    <!-- Domains Filter -->
-                    <div class="filter-section">
-                        <p class="filter-section__title">Research Domains</p>
-                        <div id="domainsFilter" class="checkbox-group">
-                            <!-- Populated dynamically -->
-                            <p class="text-muted" style="font-size: 0.8rem;">Loading domains...</p>
+                    <!-- Ranking Info -->
+                    <div class="card mt-md">
+                        <div class="card__header">
+                            <h3>Strategic Fit Labels</h3>
+                        </div>
+                        <div class="strategic-fit-legend">
+                            <div class="legend-item" title="High prestige venues. Stretch targets where acceptance is competitive.">
+                                <span class="fit-badge fit-badge--reach">Reach</span>
+                                <small>Stretch goals, high prestige</small>
+                            </div>
+                            <div class="legend-item" title="Solid balance between venue impact and manuscript topic alignment.">
+                                <span class="fit-badge fit-badge--target">Target</span>
+                                <small>Balanced fit & acceptance tier</small>
+                            </div>
+                            <div class="legend-item" title="High similarity and strong contextual overlap for reliable publication.">
+                                <span class="fit-badge fit-badge--safety">Safety</span>
+                                <small>High similarity & acceptance</small>
+                            </div>
                         </div>
                     </div>
-                </div>
+                </aside>
+            </div>
+        </div>
 
-                <!-- Ranking Info -->
-                <div class="card mt-md">
+        <!-- ======================================================== -->
+        <!-- TAB 2: ICML PAPER EVALUATION & REVIEW -->
+        <!-- ======================================================== -->
+        <div id="tab-evaluator" class="tab-pane">
+            <div class="eval-layout">
+                <section class="eval-input-pane">
+                    <div class="card card--elevated">
+                        <div class="card__header">
+                            <h2>ICML Manuscript Reviewer</h2>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn--subtle btn--sm" data-switch-tab="tab-overview">
+                                    ← Overview
+                                </button>
+                                <button type="button" class="btn btn--subtle btn--sm" id="loadSample2Btn">
+                                    Load BraTS U-Net Paper
+                                </button>
+                                <button type="button" class="btn btn--subtle btn--sm" id="toggleHistoryBtn">
+                                    Past Evaluations (<span id="historyCount">0</span>)
+                                </button>
+                            </div>
+                        </div>
+
+                        <form id="evalForm">
+                            <div class="form-group">
+                                <label for="evalTitle" class="form-label">Paper Title</label>
+                                <input type="text" id="evalTitle" class="form-input"
+                                    placeholder="e.g., Multi-Scale Attention U-Net for Brain Lesion Segmentation" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="evalAbstract" class="form-label">Abstract</label>
+                                <textarea id="evalAbstract" class="form-textarea" rows="6"
+                                    placeholder="Paste your paper abstract here..." required></textarea>
+                                <div class="textarea-footer">
+                                    <span class="text-muted" id="evalAbstractCounter">0 words | 0 characters</span>
+                                    <span class="shortcut-hint"><kbd>Cmd</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to evaluate</span>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="evalFullText" class="form-label">
+                                    Full Manuscript Text or Introduction/Methods (Optional)
+                                </label>
+                                <textarea id="evalFullText" class="form-textarea" rows="4"
+                                    placeholder="Paste full paper sections, mathematical formulations, or baseline experiments to deepen the evaluation..."></textarea>
+                                <div class="textarea-footer">
+                                    <span class="text-muted" id="evalFullTextCounter">0 words | 0 characters</span>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="btn btn--primary btn--full" id="evalSubmitBtn">
+                                <span>Evaluate Paper (ICML Standards)</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- History Drawer (Collapsible) -->
+                    <div id="evalHistoryDrawer" class="card mt-md hidden">
+                        <div class="card__header">
+                            <h3>Evaluation History</h3>
+                            <button type="button" class="btn btn--subtle btn--sm" id="closeHistoryBtn">Close</button>
+                        </div>
+                        <div id="evalHistoryList" class="history-list"></div>
+                    </div>
+                </section>
+
+                <!-- Evaluation Report Results -->
+                <section id="evalReportSection" class="eval-report-pane hidden">
+                    <!-- Decision Banner -->
+                    <div id="evalDecisionBanner" class="decision-banner">
+                        <div class="decision-banner__left">
+                            <span class="decision-badge" id="evalDecisionBadge">Accept</span>
+                            <div class="decision-banner__meta">
+                                <h2 id="evalDecisionTitle">Accept (Poster)</h2>
+                                <p class="text-muted" id="evalConfidenceText">Reviewer Confidence: 4 / 5</p>
+                            </div>
+                        </div>
+                        <div class="decision-banner__score">
+                            <span class="score-number" id="evalOverallScore">7.8</span>
+                            <span class="score-max">/ 10</span>
+                        </div>
+                    </div>
+
+                    <!-- Action Bar -->
+                    <div class="report-action-bar">
+                        <span class="text-muted" id="evalWordStats">Word Count: 245 words | Scholarly Standard</span>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn--subtle btn--sm" id="copyMarkdownBtn">
+                                Copy Markdown
+                            </button>
+                            <button type="button" class="btn btn--subtle btn--sm" id="exportMarkdownBtn">
+                                Export Review Report (.md)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 5-Axis Scorecard & Radar Container -->
+                    <div class="eval-grid mt-md">
+                        <!-- Left: Visual Scorecard -->
+                        <div class="card">
+                            <div class="card__header">
+                                <h3>Dimension Breakdown</h3>
+                            </div>
+                            <div id="dimBarsContainer" class="dim-bars-container"></div>
+                        </div>
+
+                        <!-- Right: Interactive Canvas Radar Chart -->
+                        <div class="card">
+                            <div class="card__header">
+                                <h3>5-Axis Acceptance Radar</h3>
+                            </div>
+                            <div class="radar-canvas-box">
+                                <canvas id="radarChart" width="340" height="300"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Strengths and Critical Weaknesses -->
+                    <div class="eval-grid mt-md">
+                        <div class="card card--positive">
+                            <div class="card__header">
+                                <h3 style="color: var(--success);"><span class="signal-indicator signal-indicator--positive"></span>Identified Strengths</h3>
+                            </div>
+                            <ul id="evalStrengthsList" class="critique-list"></ul>
+                        </div>
+
+                        <div class="card card--warning">
+                            <div class="card__header">
+                                <h3 style="color: var(--warning);"><span class="signal-indicator signal-indicator--warning"></span>Critical Weaknesses & Suggestions</h3>
+                            </div>
+                            <ul id="evalWeaknessesList" class="critique-list"></ul>
+                        </div>
+                    </div>
+
+                    <!-- ICML Pre-Submission Checklist -->
+                    <div class="card mt-md">
+                        <div class="card__header">
+                            <h3>ICML Pre-Submission Checklist</h3>
+                            <small class="text-muted">Rigorous criteria standard in top-tier machine learning conferences</small>
+                        </div>
+                        <div id="evalChecklistContainer" class="checklist-table"></div>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- ======================================================== -->
+        <!-- TAB 3: HYBRID KEYWORD CLOUD -->
+        <!-- ======================================================== -->
+        <div id="tab-wordcloud" class="tab-pane">
+            <div class="wordcloud-layout">
+                <div class="card card--elevated">
                     <div class="card__header">
-                        <h3>Strategic Fit Labels</h3>
+                        <h2>Hybrid Keyword & Topic Extractor</h2>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn--subtle btn--sm" data-switch-tab="tab-overview">
+                                ← Overview
+                            </button>
+                            <small class="text-muted">Combines YAKE + TF-IDF + Sentence-Transformers</small>
+                        </div>
                     </div>
-                    <div class="strategic-fit-legend">
-                        <div class="legend-item">
-                            <span class="fit-badge fit-badge--reach">Reach</span>
-                            <small>Stretch goals, high prestige</small>
+                    <form id="wordcloudForm">
+                        <div class="form-row">
+                            <div class="form-group flex-1">
+                                <label for="cloudTitle" class="form-label">Paper Title</label>
+                                <input type="text" id="cloudTitle" class="form-input"
+                                    placeholder="e.g., Integrated Journal Identification and Proofreading Suite">
+                            </div>
+                            <div class="form-group w-sm">
+                                <label for="cloudTopK" class="form-label">Keywords Count</label>
+                                <input type="number" id="cloudTopK" class="form-input" value="30" min="10" max="50">
+                            </div>
                         </div>
-                        <div class="legend-item">
-                            <span class="fit-badge fit-badge--target">Target</span>
-                            <small>Good balance of fit & tier</small>
+                        <div class="form-group">
+                            <label for="cloudAbstract" class="form-label">Abstract</label>
+                            <textarea id="cloudAbstract" class="form-textarea" rows="4"
+                                placeholder="Paste abstract to extract multi-word domain keywords and build interactive cloud..."></textarea>
+                            <div class="textarea-footer">
+                                <span class="text-muted" id="cloudAbstractCounter">0 words | 0 characters</span>
+                                <span class="shortcut-hint"><kbd>Cmd</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to generate</span>
+                            </div>
                         </div>
-                        <div class="legend-item">
-                            <span class="fit-badge fit-badge--safety">Safety</span>
-                            <small>High acceptance likelihood</small>
+                        <button type="submit" class="btn btn--primary btn--full" id="cloudSubmitBtn">
+                            <span>Generate Hybrid Word Cloud</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Word Cloud Visual Section -->
+                <div id="wordcloudResults" class="card mt-md hidden">
+                    <div class="card__header">
+                        <h3>Interactive Concept Cloud</h3>
+                        <div class="cloud-legend">
+                            <span class="legend-chip legend-chip--method">Methodology</span>
+                            <span class="legend-chip legend-chip--metric">Empirical / Metric</span>
+                            <span class="legend-chip legend-chip--domain">Domain / Application</span>
+                            <span class="legend-chip legend-chip--general">General Concept</span>
+                        </div>
+                    </div>
+
+                    <!-- Cloud Canvas / Tag Box -->
+                    <div id="wordCloudBox" class="wordcloud-box"></div>
+
+                    <!-- Ranked Keywords Table -->
+                    <div class="mt-lg">
+                        <div class="card__header" style="border: none; padding-bottom: 0;">
+                            <h4>Extracted Multi-Factor Weights</h4>
+                            <button type="button" class="btn btn--subtle btn--sm" id="copyKeywordsBtn">
+                                Copy Keywords CSV
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table" id="keywordsTable">
+                                <thead>
+                                    <tr>
+                                        <th>Rank</th>
+                                        <th>Keyphrase</th>
+                                        <th>Thematic Category</th>
+                                        <th>Composite Weight</th>
+                                        <th>YAKE Score</th>
+                                        <th>TF-IDF Score</th>
+                                        <th>Semantic Sim</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="keywordsTableBody"></tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
-            </aside>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- DATABASE SETTINGS MODAL -->
+    <!-- ======================================================== -->
+    <div id="settingsModal" class="modal-backdrop hidden">
+        <div class="modal card">
+            <div class="modal__header">
+                <h3>Offline Database & Synchronization</h3>
+                <button type="button" class="modal-close" id="closeSettingsModalBtn">&times;</button>
+            </div>
+            <div class="modal__body">
+                <div class="db-stat-box mb-md">
+                    <div class="stat-item">
+                        <span class="stat-label">Total Cached Journals</span>
+                        <strong class="stat-val" id="modalJournalCount">0</strong>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">Last Synced Date</span>
+                        <strong class="stat-val" id="modalLastSync">Never</strong>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">Next Scheduled Sync</span>
+                        <strong class="stat-val" id="modalNextSync">-</strong>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="syncIntervalSelect" class="form-label">Cache Expiration / Sync Interval</label>
+                    <select id="syncIntervalSelect" class="form-select">
+                        <option value="7">7 Days</option>
+                        <option value="30" selected>30 Days (Recommended)</option>
+                        <option value="60">60 Days</option>
+                        <option value="90">90 Days</option>
+                        <option value="0">Strict Offline Mode (Never Auto-Sync)</option>
+                    </select>
+                    <small class="text-muted">Controls how long SQLite metadata and FAISS vector indices remain valid locally before refresh.</small>
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="autoSyncCheck" checked>
+                        <span>Enable smart background sync when cache expires</span>
+                    </label>
+                </div>
+
+                <div class="sync-action-box mt-md">
+                    <button type="button" class="btn btn--secondary btn--full" id="manualSyncBtn">
+                        Sync With OpenAlex Now (Re-Index Database)
+                    </button>
+                    <p class="text-muted mt-xs" style="font-size: 0.8rem; text-align: center;">
+                        Fetches OpenAlex journals and rebuilds local FAISS index on disk.
+                    </p>
+                </div>
+            </div>
+            <div class="modal__footer">
+                <button type="button" class="btn btn--subtle" id="cancelSettingsBtn">Cancel</button>
+                <button type="button" class="btn btn--primary" id="saveSettingsBtn">Save Settings</button>
+            </div>
         </div>
     </div>
 
