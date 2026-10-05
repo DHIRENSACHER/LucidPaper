@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Academic Proofreading Suite</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="top-nav">
+        <h1>Integrated Journal Identification & Proofreading Suite</h1>
+        <p>Federated Natural Language Processing Module</p>
+    </header>
+
+    <main class="dashboard">
+        <section class="input-panel card">
+            <h2>Manuscript / Abstract Input</h2>
+            <textarea id="manuscriptText" placeholder="Paste your academic abstract here..."></textarea>
+            <button id="analyzeBtn" class="btn-accent">Analyze Manuscript</button>
+
+            <div class="divider"><span>or upload a PDF</span></div>
+
+            <div class="upload-row">
+                <input type="file" id="pdfFile" accept="application/pdf,.pdf">
+                <button id="analyzePdfBtn" class="btn-accent">Analyze PDF</button>
+            </div>
+            <p class="hint">Digital PDFs (exported from Word/LaTeX), up to 20 MB. References, headers, captions and equations are skipped.</p>
+        </section>
+
+        <section class="results-panel card">
+            <h2>Analysis Results</h2>
+            <div id="summary" class="summary-box">Awaiting text...</div>
+            <ul id="warnings" class="warnings-list"></ul>
+            <div id="resultsList" class="results-list"></div>
+        </section>
+    </main>
+
+    <script>
+        const summaryDiv = document.getElementById('summary');
+        const warningsList = document.getElementById('warnings');
+        const resultsList = document.getElementById('resultsList');
+
+        // Builds an element with text content only - user text is never parsed as HTML.
+        function el(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined && text !== null) node.textContent = text;
+            return node;
+        }
+
+        function resetResults(message) {
+            summaryDiv.textContent = message;
+            warningsList.replaceChildren();
+            resultsList.replaceChildren();
+        }
+
+        function renderSummary(parts) {
+            summaryDiv.replaceChildren();
+            parts.forEach(([label, value], i) => {
+                if (i > 0) summaryDiv.append(' | ');
+                summaryDiv.append(el('strong', null, `${label}:`), ` ${value}`);
+            });
+        }
+
+        function renderItem(item) {
+            const li = el('li', `result-item ${item.verdict}`);
+            li.append(el('div', 'sentence', `"${item.sentence}"`));
+            const meta = el('div', 'meta');
+            meta.append(el('span', `badge ${item.verdict}`, item.verdict.toUpperCase()));
+            if (item.confidence !== null && item.confidence !== undefined) {
+                meta.append(el('span', 'confidence', `Confidence: ${(item.confidence * 100).toFixed(1)}%`));
+            }
+            if (item.page) meta.append(el('span', 'page', `Page ${item.page}`));
+            if (item.note) meta.append(el('span', 'note', item.note));
+            li.append(meta);
+            return li;
+        }
+
+        async function postAndRender(request, render) {
+            try {
+                const response = await fetch(request.url, request.options);
+                const data = await response.json();
+                if (data.error) {
+                    summaryDiv.textContent = data.error;
+                    return;
+                }
+                render(data);
+            } catch (err) {
+                summaryDiv.textContent = "Error connecting to backend.";
+            }
+        }
+
+        document.getElementById('analyzeBtn').addEventListener('click', () => {
+            const text = document.getElementById('manuscriptText').value;
+            resetResults("Analyzing via federated model...");
+            postAndRender({
+                url: '/api/proofread',
+                options: {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text })
+                }
+            }, data => {
+                renderSummary([
+                    ['Total Sentences', data.summary.total_sentences],
+                    ['Flagged', data.summary.flagged_sentences]
+                ]);
+                const ul = el('ul', 'results-list');
+                data.results.forEach(item => ul.append(renderItem(item)));
+                resultsList.append(ul);
+            });
+        });
+
+        document.getElementById('analyzePdfBtn').addEventListener('click', () => {
+            const file = document.getElementById('pdfFile').files[0];
+            if (!file) {
+                resetResults("Please choose a PDF file first.");
+                return;
+            }
+            resetResults(`Extracting and analyzing ${file.name}...`);
+            const form = new FormData();
+            form.append('file', file);
+            postAndRender({ url: '/api/proofread/pdf', options: { method: 'POST', body: form } }, data => {
+                const doc = data.document;
+                renderSummary([
+                    ['Document', doc.title || doc.filename],
+                    ['Pages', doc.page_count],
+                    ['Sections', data.summary.sections],
+                    ['Sentences', data.summary.total_sentences],
+                    ['Flagged', data.summary.flagged_sentences]
+                ]);
+                if (!data.summary.model_available) {
+                    warningsList.append(el('li', null, 'Proofreading model unavailable - showing extracted text only.'));
+                }
+                doc.warnings.forEach(w => warningsList.append(el('li', null, w)));
+
+                data.sections.forEach(section => {
+                    const block = el('div', 'section-block');
+                    const heading = el(section.level > 1 ? 'h4' : 'h3', 'section-heading', section.heading);
+                    heading.append(el('span', 'section-page', ` p. ${section.page}`));
+                    block.append(heading);
+                    if (!section.proofread) {
+                        block.append(el('p', 'hint', 'Not proofread (metadata section).'));
+                    }
+                    const ul = el('ul', 'results-list');
+                    section.results.forEach(item => ul.append(renderItem(item)));
+                    block.append(ul);
+                    resultsList.append(block);
+                });
+            });
+        });
+    </script>
+</body>
+</html>

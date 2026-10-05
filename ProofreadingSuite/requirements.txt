@@ -1,0 +1,15 @@
+# Web app + PDF ingestion (no GPU needed)
+flask>=3.0
+pymupdf>=1.24
+
+# Tests
+pytest>=8.0
+
+# Proofreading model inference (optional: without these the app still extracts
+# text and marks sentences as "unchecked")
+# torch
+# transformers
+
+# Federated training only (federated_grammar_check.py)
+# flwr[simulation]
+# datasets
