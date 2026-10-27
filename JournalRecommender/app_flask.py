@@ -66,6 +66,21 @@ def _lazy_imports():
 
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = PROOF_MAX_BYTES + 1024 * 1024  # 20 MB PDF limit + form overhead
+
+
+@app.errorhandler(400)
+@app.errorhandler(404)
+@app.errorhandler(405)
+@app.errorhandler(413)
+@app.errorhandler(500)
+def handle_api_errors(e):
+    """Ensure all API routes return JSON error structures rather than HTML pages."""
+    if request.path.startswith("/api/"):
+        code = getattr(e, "code", 500)
+        desc = getattr(e, "description", str(e))
+        return jsonify({"error": desc, "status_code": code}), code
+    return e
 
 # --- Global State ---
 _state = {
@@ -857,9 +872,11 @@ def api_proofread_status():
 # ============================================================
 
 if __name__ == "__main__":
-    # Start initialization in background thread
-    init_thread = threading.Thread(target=initialize_backend, daemon=True)
-    init_thread.start()
+    port = int(os.environ.get("PORT", 5020))
+    # If reloader is enabled, only run background thread in the active worker process
+    if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not app.debug:
+        init_thread = threading.Thread(target=initialize_backend, daemon=True)
+        init_thread.start()
 
-    # Run Flask app
-    app.run(debug=True, host="0.0.0.0", port=5020, use_reloader=False)
+    # Run Flask app with auto-reloader enabled
+    app.run(debug=True, host="0.0.0.0", port=port, use_reloader=True)
