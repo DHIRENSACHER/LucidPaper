@@ -2,40 +2,41 @@
 
 Integrated, privacy-preserving academic research and proofreading suite.
 
-## Applications
+## Applications & Web Services
 
-1. **AI Journal Recommender & ICML Paper Review Suite**
+1. **Unified LucidPaper Research Suite (Integrated All-in-One)**
    - Web UI: [http://localhost:5020](http://localhost:5020)
-   - Offline-first semantic journal matching (FAISS + SQLite cache of 1,000+ indexed journals)
-   - ICML-style 5-factor manuscript evaluation & radar scorecard
-   - Hybrid keyword extraction (YAKE + TF-IDF + Embeddings)
+   - **Journal Discovery**: Offline semantic journal matching (FAISS + SQLite cache of 1,000+ indexed journals)
+   - **ICML Paper Evaluation**: ICML-style 5-factor manuscript evaluation & interactive radar scorecard
+   - **Concept Intelligence**: Hybrid keyword extraction (YAKE + TF-IDF + Sentence-Transformers)
+   - **Federated Proofreader**: Privacy-preserving text & PDF manuscript proofreading, token saliency heatmaps, linguistic diagnostics, and deep SHAP attribution
 
-2. **Federated Academic Proofreading Suite**
+2. **Standalone Federated Proofreading Suite**
    - Web UI: [http://localhost:5021](http://localhost:5021)
-   - Privacy-preserving manuscript and PDF proofreading
-   - Local federated DistilBERT model inference
+   - Dedicated standalone service with identical skeuomorphic design system and direct cross-navigation to port 5020.
 
 ## Quick Start
 
-### Run both applications concurrently:
+### Launch Unified Application (Port 5020):
 ```bash
 python3 run.py
 ```
 
-### Run individual modules:
+### Launch Both Unified Suite (5020) and Standalone Proofreader (5021):
 ```bash
-# Journal Recommender only (port 5020)
-python3 run.py --recommender
+python3 run.py --all
+```
 
-# Proofreading Suite only (port 5021)
+### Launch Standalone Proofreading Suite Only (Port 5021):
+```bash
 python3 run.py --proofread
 ```
 
-### Run tests:
+### Run Automated Tests:
 ```bash
-# Journal Recommender & Evaluator tests (18 tests)
+# Unified suite & Recommender tests (18 tests)
 pytest tests
 
-# Proofreading Suite tests (34 tests)
+# Proofreading Suite tests (42 tests)
 pytest ProofreadingSuite/tests
 ```

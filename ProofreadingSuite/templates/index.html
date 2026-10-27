@@ -2,36 +2,88 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Academic Proofreading Suite</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description"
+        content="LucidPaper: Decentralized academic research suite with federated DistilBERT proofreading and linguistic diagnostics.">
+    <title>LucidPaper — Federated Proofreading Suite</title>
+
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
+
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <header class="top-nav">
-        <h1>Integrated Journal Identification & Proofreading Suite</h1>
-        <p>Federated Natural Language Processing Module</p>
+    <!-- Top Status Bar -->
+    <div class="top-status-bar">
+        <div class="container top-status-bar__inner">
+            <div class="status-indicator" id="modelStatusBadge">
+                <span class="status-dot status-dot--active"></span>
+                <span id="modelStatusText">Federated DistilBERT Ready</span>
+            </div>
+            <div class="top-status-bar__actions">
+                <span class="badge-tag">Zero Cloud Data Leakage</span>
+                <a href="http://localhost:5020" class="btn btn--subtle btn--sm" style="text-decoration:none;">
+                    ← Open Journal Recommender (Port 5020)
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Header & Suite Navigation -->
+    <header class="header">
+        <div class="header__title">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="LucidPaper Logo" class="header__logo-img">
+            <h1>LucidPaper</h1>
+        </div>
+        <p class="header__subtitle">Hardware-accelerated, privacy-preserving academic proofreading backed by federated natural language processing.</p>
     </header>
 
-    <main class="dashboard">
-        <section class="input-panel card">
-            <h2>Manuscript / Abstract Input</h2>
-            <textarea id="manuscriptText" placeholder="Paste your academic abstract here..."></textarea>
-            <button id="analyzeBtn" class="btn-accent">Analyze Manuscript</button>
+    <main class="container">
+        <div class="dashboard">
+            <section class="card input-card">
+                <div class="card__header">
+                    <div class="card__title-group">
+                        <span class="step-num">1</span>
+                        <h2>Manuscript / Abstract Input</h2>
+                    </div>
+                </div>
 
-            <div class="divider"><span>or upload a PDF</span></div>
+                <div class="form-group mt-md">
+                    <label for="manuscriptText" class="form-label">Manuscript Text</label>
+                    <textarea id="manuscriptText" class="form-textarea" rows="8" placeholder="Paste your academic abstract or manuscript draft here..."></textarea>
+                </div>
 
-            <div class="upload-row">
-                <input type="file" id="pdfFile" accept="application/pdf,.pdf">
-                <button id="analyzePdfBtn" class="btn-accent">Analyze PDF</button>
-            </div>
-            <p class="hint">Digital PDFs (exported from Word/LaTeX), up to 20 MB. References, headers, captions and equations are skipped.</p>
-        </section>
+                <button id="analyzeBtn" class="btn btn--primary btn--full mt-md">Analyze Manuscript</button>
 
-        <section class="results-panel card">
-            <h2>Analysis Results</h2>
-            <div id="summary" class="summary-box">Awaiting text...</div>
-            <ul id="warnings" class="warnings-list"></ul>
-            <div id="resultsList" class="results-list"></div>
-        </section>
+                <div class="form-divider"><span>OR UPLOAD A DIGITAL PDF</span></div>
+
+                <div class="pdf-upload-box">
+                    <input type="file" id="pdfFile" accept="application/pdf,.pdf" class="pdf-file-input">
+                    <p class="text-muted mt-xs" style="font-size: 0.8rem;">
+                        Digital PDFs (Word / LaTeX), up to 20 MB. References, headers, captions and equations are automatically skipped.
+                    </p>
+                    <button id="analyzePdfBtn" class="btn btn--secondary btn--full mt-sm">Analyze PDF Manuscript</button>
+                </div>
+            </section>
+
+            <section class="card results-card">
+                <div class="card__header">
+                    <div class="card__title-group">
+                        <span class="step-num">2</span>
+                        <h2>Linguistic Audit Results</h2>
+                    </div>
+                </div>
+
+                <div id="summary" class="summary-plaque mt-md">Awaiting manuscript text or PDF upload...</div>
+                <ul id="warnings" class="pdf-warnings-list mt-xs"></ul>
+                <div id="resultsList" class="proofread-results-list mt-md"></div>
+            </section>
+        </div>
     </main>
 
     <script>
@@ -62,10 +114,10 @@
         }
 
         function renderItem(item) {
-            const li = el('li', `result-item ${item.verdict}`);
+            const li = el('div', `proofread-item ${item.verdict}`);
             
             // Sentence text or Word-Level Heatmap
-            const sentenceDiv = el('div', 'sentence');
+            const sentenceDiv = el('div', 'proofread-sentence');
             if (item.attributions && item.attributions.length > 0 && item.verdict === 'error') {
                 sentenceDiv.append('"');
                 item.attributions.forEach((attr, idx) => {
@@ -89,8 +141,8 @@
             li.append(sentenceDiv);
 
             // Metadata row
-            const meta = el('div', 'meta');
-            meta.append(el('span', `badge ${item.verdict}`, item.verdict.toUpperCase()));
+            const meta = el('div', 'proofread-meta');
+            meta.append(el('span', `proofread-badge ${item.verdict}`, item.verdict.toUpperCase()));
             if (item.confidence !== null && item.confidence !== undefined) {
                 meta.append(el('span', 'confidence', `Confidence: ${(item.confidence * 100).toFixed(1)}%`));
             }

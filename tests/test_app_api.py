@@ -62,3 +62,18 @@ def test_api_keywords_wordcloud(client):
     assert len(data["keywords"]) > 0
     assert "text" in data["keywords"][0]
     assert "size" in data["keywords"][0]
+
+def test_integrated_api_proofread(client):
+    res = client.post("/api/proofread", json={"text": "This is a clean academic sentence. The model sitted down."})
+    assert res.status_code == 200
+    data = res.get_json()
+    assert "summary" in data
+    assert "results" in data
+    assert len(data["results"]) >= 1
+
+def test_integrated_api_proofread_status(client):
+    res = client.get("/api/proofread/status")
+    assert res.status_code == 200
+    data = res.get_json()
+    assert "available" in data
+    assert "model_loaded" in data
