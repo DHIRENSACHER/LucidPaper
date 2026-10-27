@@ -28,6 +28,23 @@ try:
 except ImportError:
     from JournalRecommender import db_manager, icml_evaluator, keyword_extractor
 
+# Phase 2 & Proofreading module integration
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROOF_DIR = os.path.join(ROOT_DIR, "ProofreadingSuite")
+if PROOF_DIR not in sys.path:
+    sys.path.insert(0, PROOF_DIR)
+
+try:
+    import app as proofreading_module
+    from pdf_pipeline import PDFIngestionError, ingest_pdf, split_sentences
+    from pdf_pipeline.pipeline import DEFAULT_MAX_BYTES as PROOF_MAX_BYTES
+except ImportError:
+    proofreading_module = None
+    PDFIngestionError = Exception
+    ingest_pdf = None
+    split_sentences = lambda text: [text]
+    PROOF_MAX_BYTES = 20 * 1024 * 1024
+
 # Lazy imports for heavy libs
 faiss = None
 spacy = None
@@ -722,6 +739,116 @@ def api_recommend():
         "total_found": len(filtered_recs),
         "ambition_mode": ambition,
         "warnings": warnings,
+    })
+
+
+# ============================================================
+# PHASE 2: INTEGRATED PROOFREADING SUITE API ENDPOINTS
+# ============================================================
+
+@app.route("/api/proofread", methods=["POST"])
+def api_proofread():
+    """Run sentence-level federated proofreading on submitted text."""
+    if proofreading_module is None:
+        return jsonify({"error": "Proofreading module is not available."}), 503
+
+    payload = request.get_json(silent=True) or {}
+    text = payload.get("text", "")
+
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "Please provide text in the request body."}), 400
+
+    results = proofreading_module.analyze_sentences(split_sentences(text))
+    return jsonify({
+        "summary": proofreading_module.summarize(results),
+        "results": results
+    })
+
+
+@app.route("/api/proofread/pdf", methods=["POST"])
+def api_proofread_pdf():
+    """Extract and proofread digital academic manuscripts uploaded as PDF."""
+    if proofreading_module is None or ingest_pdf is None:
+        return jsonify({"error": "PDF proofreading pipeline is not available."}), 503
+
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return jsonify({"error": "Please upload a PDF file in the 'file' field."}), 400
+    if not upload.filename.lower().endswith(".pdf"):
+        return jsonify({"error": "Only .pdf files are supported."}), 400
+
+    try:
+        document = ingest_pdf(upload.read())
+    except PDFIngestionError as exc:
+        return jsonify({"error": str(exc)}), 422
+    except Exception as exc:
+        return jsonify({"error": f"Failed to ingest PDF: {exc}"}), 500
+
+    sections, all_results = [], []
+    for section in document.sections:
+        sentences = section.sentences()
+        results = proofreading_module.analyze_sentences([s.text for s in sentences]) if section.proofread else [
+            {"sentence": s.text, "verdict": "skipped", "confidence": None, "note": None, "attributions": [], "reasoning": None}
+            for s in sentences
+        ]
+        for result, sentence in zip(results, sentences):
+            result["page"] = sentence.page
+        all_results.extend(r for r in results if r["verdict"] != "skipped")
+        sections.append({
+            "heading": section.heading,
+            "page": section.page,
+            "level": section.level,
+            "proofread": section.proofread,
+            "results": results
+        })
+
+    summary = proofreading_module.summarize(all_results)
+    summary["sections"] = len(sections)
+    return jsonify({
+        "document": {
+            "filename": upload.filename,
+            "title": document.title,
+            "page_count": document.page_count,
+            "warnings": document.warnings,
+        },
+        "summary": summary,
+        "sections": sections,
+    })
+
+
+@app.route("/api/proofread/explain-shap", methods=["POST"])
+def api_proofread_explain_shap():
+    """Deep SHAP explainability for single-sentence attribution."""
+    if proofreading_module is None:
+        return jsonify({"error": "Proofreading module is not available."}), 503
+
+    payload = request.get_json(silent=True) or {}
+    sentence = payload.get("sentence", "").strip()
+    if not sentence:
+        return jsonify({"error": "Please provide 'sentence' in request body."}), 400
+
+    tokenizer, model, device = proofreading_module.get_model()
+    if model is None:
+        return jsonify({"error": "Federated DistilBERT model is not loaded."}), 503
+
+    try:
+        from reasoning import explain_with_shap
+        shap_result = explain_with_shap(sentence, model, tokenizer, device)
+        return jsonify(shap_result)
+    except Exception as exc:
+        return jsonify({"error": f"SHAP calculation error: {exc}"}), 500
+
+
+@app.route("/api/proofread/status", methods=["GET"])
+def api_proofread_status():
+    """Check status of federated proofreading model."""
+    if proofreading_module is None:
+        return jsonify({"available": False, "model_loaded": False, "device": "none"})
+    tok, model, dev = proofreading_module.get_model()
+    return jsonify({
+        "available": True,
+        "model_loaded": model is not None,
+        "device": str(dev) if dev else "cpu"
     })
 
 

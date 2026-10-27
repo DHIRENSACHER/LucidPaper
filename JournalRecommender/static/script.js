@@ -91,6 +91,23 @@ const elements = {
     keywordsTableBody: document.getElementById('keywordsTableBody'),
     copyKeywordsBtn: document.getElementById('copyKeywordsBtn'),
 
+    // Tab 4: Federated Proofreader
+    proofreadText: document.getElementById('proofreadText'),
+    proofreadTextCounter: document.getElementById('proofreadTextCounter'),
+    proofreadSampleBtn: document.getElementById('proofreadSampleBtn'),
+    analyzeManuscriptBtn: document.getElementById('analyzeManuscriptBtn'),
+    pdfFileInput: document.getElementById('pdfFileInput'),
+    analyzePdfBtn: document.getElementById('analyzePdfBtn'),
+    proofreadStatusBadge: document.getElementById('proofreadStatusBadge'),
+    proofreadModelStatusText: document.getElementById('proofreadModelStatusText'),
+    proofreadSummaryBox: document.getElementById('proofreadSummaryBox'),
+    pdfDocMetadataBox: document.getElementById('pdfDocMetadataBox'),
+    pdfDocTitle: document.getElementById('pdfDocTitle'),
+    pdfDocDetails: document.getElementById('pdfDocDetails'),
+    pdfDocWarnings: document.getElementById('pdfDocWarnings'),
+    proofreadFilterSelect: document.getElementById('proofreadFilterSelect'),
+    proofreadResultsContainer: document.getElementById('proofreadResultsContainer'),
+
     // Modal
     settingsModal: document.getElementById('settingsModal'),
     closeSettingsModalBtn: document.getElementById('closeSettingsModalBtn'),
@@ -179,6 +196,7 @@ function updateTextareaCounters() {
         { input: elements.evalAbstract, counter: document.getElementById('evalAbstractCounter') },
         { input: elements.evalFullText, counter: document.getElementById('evalFullTextCounter') },
         { input: elements.cloudAbstract, counter: document.getElementById('cloudAbstractCounter') },
+        { input: elements.proofreadText, counter: elements.proofreadTextCounter },
     ];
 
     configs.forEach(({ input, counter }) => {
@@ -1076,6 +1094,405 @@ function setupWordCloud() {
 }
 
 // ============================================
+// TAB 4: FEDERATED PROOFREADING SUITE
+// ============================================
+
+let currentProofreadData = null;
+
+function setupProofreader() {
+    if (elements.proofreadSampleBtn && elements.proofreadText) {
+        elements.proofreadSampleBtn.addEventListener('click', () => {
+            elements.proofreadText.value = SAMPLES.sample1.abstract;
+            updateTextareaCounters();
+            showToast('Loaded sample abstract into Proofreader.', 'info');
+        });
+    }
+
+    if (elements.analyzeManuscriptBtn) {
+        elements.analyzeManuscriptBtn.addEventListener('click', async () => {
+            const text = elements.proofreadText ? elements.proofreadText.value.trim() : '';
+            if (!text) {
+                showToast('Please enter manuscript text or abstract to proofread.', 'warning');
+                return;
+            }
+
+            showLoading('Analyzing text via federated DistilBERT model...');
+            elements.analyzeManuscriptBtn.disabled = true;
+
+            try {
+                const res = await fetch('/api/proofread', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text }),
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'Proofreading analysis failed.');
+                }
+
+                const data = await res.json();
+                currentProofreadData = { mode: 'text', data };
+                renderProofreadResults(data.results, data.summary);
+                if (elements.pdfDocMetadataBox) elements.pdfDocMetadataBox.classList.add('hidden');
+                showToast(`Analysis complete: ${data.summary.total_sentences} sentences processed.`, 'success');
+            } catch (err) {
+                showToast('Proofreading error: ' + err.message, 'error');
+            } finally {
+                elements.analyzeManuscriptBtn.disabled = false;
+                hideLoading();
+            }
+        });
+    }
+
+    if (elements.analyzePdfBtn) {
+        elements.analyzePdfBtn.addEventListener('click', async () => {
+            const file = elements.pdfFileInput && elements.pdfFileInput.files ? elements.pdfFileInput.files[0] : null;
+            if (!file) {
+                showToast('Please select a PDF manuscript file to upload.', 'warning');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            showLoading('Ingesting PDF sections & computing linguistic diagnostics...');
+            elements.analyzePdfBtn.disabled = true;
+
+            try {
+                const res = await fetch('/api/proofread/pdf', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'PDF proofreading failed.');
+                }
+
+                const data = await res.json();
+                currentProofreadData = { mode: 'pdf', data };
+                renderPdfProofreadResults(data);
+                showToast(`PDF audit complete: ${data.summary.sections} sections, ${data.summary.total_sentences} sentences.`, 'success');
+            } catch (err) {
+                showToast('PDF error: ' + err.message, 'error');
+            } finally {
+                elements.analyzePdfBtn.disabled = false;
+                hideLoading();
+            }
+        });
+    }
+
+    if (elements.proofreadFilterSelect) {
+        elements.proofreadFilterSelect.addEventListener('change', () => {
+            if (!currentProofreadData) return;
+            if (currentProofreadData.mode === 'text') {
+                renderProofreadResults(currentProofreadData.data.results, currentProofreadData.data.summary);
+            } else if (currentProofreadData.mode === 'pdf') {
+                renderPdfProofreadResults(currentProofreadData.data);
+            }
+        });
+    }
+
+    // Check proofreading model health
+    checkProofreadModelStatus();
+}
+
+async function checkProofreadModelStatus() {
+    try {
+        const res = await fetch('/api/proofread/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (elements.proofreadStatusBadge && elements.proofreadModelStatusText) {
+            const dot = elements.proofreadStatusBadge.querySelector('.status-dot');
+            if (data.model_loaded) {
+                dot.className = 'status-dot status-dot--active';
+                elements.proofreadModelStatusText.textContent = `Model Ready (${data.device})`;
+            } else {
+                dot.className = 'status-dot status-dot--warning';
+                elements.proofreadModelStatusText.textContent = 'Heuristic Fallback Mode';
+            }
+        }
+    } catch (e) {
+        console.warn('Proofread model status check failed:', e);
+    }
+}
+
+function renderProofreadSummary(summary) {
+    if (!elements.proofreadSummaryBox) return;
+    elements.proofreadSummaryBox.innerHTML = `
+        <strong>Total Sentences:</strong> ${summary.total_sentences || 0} &nbsp;|&nbsp;
+        <strong style="color: #e74c3c;">Flagged Issues:</strong> ${summary.flagged_sentences || 0} &nbsp;|&nbsp;
+        <strong style="color: #27ae60;">Acceptable:</strong> ${(summary.total_sentences || 0) - (summary.flagged_sentences || 0)} &nbsp;|&nbsp;
+        <strong>Model Status:</strong> ${summary.model_available ? '<span style="color:#27ae60;">Federated DistilBERT</span>' : '<span style="color:#f39c12;">Heuristic Fallback</span>'}
+    `;
+}
+
+function createProofreadItemElement(item) {
+    const elItem = document.createElement('div');
+    elItem.className = `proofread-item ${item.verdict || 'unchecked'}`;
+
+    // Sentence text with token saliency heatmap
+    const elSentence = document.createElement('div');
+    elSentence.className = 'proofread-sentence';
+
+    if (item.attributions && item.attributions.length > 0 && item.verdict === 'error') {
+        elSentence.append('"');
+        item.attributions.forEach((attr, idx) => {
+            const span = document.createElement('span');
+            span.className = 'heatmap-word';
+            span.textContent = attr.word;
+            if (attr.importance > 0.12) {
+                const alpha = Math.min(0.85, Math.max(0.18, attr.importance * 0.65));
+                span.style.backgroundColor = `rgba(231, 76, 60, ${alpha})`;
+                span.style.borderRadius = '3px';
+                span.style.padding = '1px 4px';
+                span.title = `Error Saliency: ${(attr.importance * 100).toFixed(0)}%`;
+            }
+            elSentence.appendChild(span);
+            if (idx < item.attributions.length - 1) {
+                elSentence.appendChild(document.createTextNode(' '));
+            }
+        });
+        elSentence.append('"');
+    } else {
+        elSentence.textContent = `"${item.sentence}"`;
+    }
+    elItem.appendChild(elSentence);
+
+    // Metadata Bar
+    const elMeta = document.createElement('div');
+    elMeta.className = 'proofread-meta';
+
+    const badge = document.createElement('span');
+    badge.className = `proofread-badge ${item.verdict || ''}`;
+    badge.textContent = (item.verdict || 'UNCHECKED').toUpperCase();
+    elMeta.appendChild(badge);
+
+    if (item.confidence !== null && item.confidence !== undefined) {
+        const confSpan = document.createElement('span');
+        confSpan.textContent = `Confidence: ${(item.confidence * 100).toFixed(1)}%`;
+        elMeta.appendChild(confSpan);
+    }
+
+    if (item.page) {
+        const pageSpan = document.createElement('span');
+        pageSpan.textContent = `Page ${item.page}`;
+        elMeta.appendChild(pageSpan);
+    }
+
+    if (item.note) {
+        const noteSpan = document.createElement('span');
+        noteSpan.style.fontStyle = 'italic';
+        noteSpan.textContent = item.note;
+        elMeta.appendChild(noteSpan);
+    }
+    elItem.appendChild(elMeta);
+
+    // Linguistic Diagnostic Reasoning Card
+    if (item.reasoning && item.verdict === 'error') {
+        const card = document.createElement('div');
+        card.className = 'reasoning-card';
+
+        const header = document.createElement('div');
+        header.className = 'reasoning-header';
+
+        const pill = document.createElement('span');
+        pill.className = 'diagnostic-pill';
+        pill.textContent = item.reasoning.category || 'DIAGNOSTIC';
+        header.appendChild(pill);
+
+        const title = document.createElement('span');
+        title.className = 'reasoning-title';
+        title.textContent = 'Diagnostic Reasoning';
+        header.appendChild(title);
+        card.appendChild(header);
+
+        const exp = document.createElement('p');
+        exp.className = 'reasoning-explanation';
+        exp.textContent = item.reasoning.explanation || '';
+        card.appendChild(exp);
+
+        if (item.reasoning.suggestions && item.reasoning.suggestions.length > 0) {
+            const sugRow = document.createElement('div');
+            sugRow.className = 'suggestions-row';
+            const sugLabel = document.createElement('span');
+            sugLabel.className = 'sug-label';
+            sugLabel.textContent = 'Suggested Revision: ';
+            sugRow.appendChild(sugLabel);
+
+            item.reasoning.suggestions.forEach(sug => {
+                const chip = document.createElement('span');
+                chip.className = 'suggestion-chip';
+                chip.textContent = sug;
+                sugRow.appendChild(chip);
+            });
+            card.appendChild(sugRow);
+        }
+
+        // On-demand Deep SHAP Attribution
+        const shapRow = document.createElement('div');
+        shapRow.className = 'shap-row';
+        const shapBtn = document.createElement('button');
+        shapBtn.className = 'btn-shap';
+        shapBtn.textContent = 'Deep SHAP Attribution';
+        const shapOutput = document.createElement('div');
+        shapOutput.className = 'shap-output hidden';
+
+        shapBtn.addEventListener('click', async () => {
+            shapBtn.disabled = true;
+            shapBtn.textContent = 'Computing Shapley values...';
+            try {
+                const resp = await fetch('/api/proofread/explain-shap', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sentence: item.sentence })
+                });
+                const data = await resp.json();
+                shapOutput.classList.remove('hidden');
+                shapOutput.innerHTML = '';
+                if (data.available && data.tokens) {
+                    const table = document.createElement('table');
+                    table.className = 'shap-table';
+                    table.innerHTML = '<thead><tr><th style="text-align:left;padding:4px 8px;">Token</th><th style="text-align:right;padding:4px 8px;">Shapley Value</th></tr></thead>';
+                    const tbody = document.createElement('tbody');
+                    data.tokens.forEach((tok, i) => {
+                        const val = data.shap_values[i];
+                        const tr = document.createElement('tr');
+                        const tokTd = document.createElement('td');
+                        tokTd.className = 'code-font';
+                        tokTd.textContent = tok;
+                        const valTd = document.createElement('td');
+                        valTd.className = val > 0 ? 'shap-positive' : 'shap-negative';
+                        valTd.textContent = (val > 0 ? '+' : '') + val.toFixed(4);
+                        tr.appendChild(tokTd);
+                        tr.appendChild(valTd);
+                        tbody.appendChild(tr);
+                    });
+                    table.appendChild(tbody);
+                    shapOutput.appendChild(table);
+                } else {
+                    shapOutput.innerHTML = `<p class="text-muted">${data.error || 'SHAP unavailable.'}</p>`;
+                }
+            } catch (e) {
+                shapOutput.classList.remove('hidden');
+                shapOutput.textContent = 'Error computing SHAP values.';
+            } finally {
+                shapBtn.textContent = 'Deep SHAP Attribution';
+                shapBtn.disabled = false;
+            }
+        });
+
+        shapRow.appendChild(shapBtn);
+        shapRow.appendChild(shapOutput);
+        card.appendChild(shapRow);
+
+        elItem.appendChild(card);
+    }
+
+    return elItem;
+}
+
+function filterSentenceList(results, filterVal) {
+    if (filterVal === 'errors') {
+        return results.filter(r => r.verdict === 'error');
+    }
+    if (filterVal === 'acceptable') {
+        return results.filter(r => r.verdict === 'acceptable');
+    }
+    return results;
+}
+
+function renderProofreadResults(results, summary) {
+    renderProofreadSummary(summary);
+    if (!elements.proofreadResultsContainer) return;
+    elements.proofreadResultsContainer.innerHTML = '';
+
+    const filterVal = elements.proofreadFilterSelect ? elements.proofreadFilterSelect.value : 'all';
+    const filtered = filterSentenceList(results, filterVal);
+
+    if (filtered.length === 0) {
+        elements.proofreadResultsContainer.innerHTML = `
+            <div class="empty-state">
+                <p>No sentences match the current filter selection (${filterVal}).</p>
+            </div>
+        `;
+        return;
+    }
+
+    filtered.forEach(item => {
+        elements.proofreadResultsContainer.appendChild(createProofreadItemElement(item));
+    });
+}
+
+function renderPdfProofreadResults(data) {
+    renderProofreadSummary(data.summary);
+
+    if (elements.pdfDocMetadataBox) {
+        elements.pdfDocMetadataBox.classList.remove('hidden');
+        if (elements.pdfDocTitle) elements.pdfDocTitle.textContent = `Document Title: ${data.document.title || data.document.filename || 'Untitled'}`;
+        if (elements.pdfDocDetails) elements.pdfDocDetails.textContent = `Pages: ${data.document.page_count} | Sections: ${data.summary.sections}`;
+        if (elements.pdfDocWarnings) {
+            elements.pdfDocWarnings.innerHTML = '';
+            (data.document.warnings || []).forEach(w => {
+                const li = document.createElement('li');
+                li.textContent = w;
+                elements.pdfDocWarnings.appendChild(li);
+            });
+        }
+    }
+
+    if (!elements.proofreadResultsContainer) return;
+    elements.proofreadResultsContainer.innerHTML = '';
+
+    const filterVal = elements.proofreadFilterSelect ? elements.proofreadFilterSelect.value : 'all';
+
+    (data.sections || []).forEach(section => {
+        const filtered = filterSentenceList(section.results, filterVal);
+        if (filtered.length === 0 && filterVal !== 'all') return;
+
+        const secBlock = document.createElement('div');
+        secBlock.className = 'section-block';
+
+        const headRow = document.createElement('div');
+        headRow.className = 'section-heading-row';
+
+        const heading = document.createElement(section.level > 1 ? 'h4' : 'h3');
+        heading.style.margin = '0';
+        heading.textContent = section.heading;
+        const pageSpan = document.createElement('span');
+        pageSpan.style.fontSize = '0.8rem';
+        pageSpan.style.color = 'var(--text-muted)';
+        pageSpan.style.marginLeft = '8px';
+        pageSpan.textContent = `(Page ${section.page})`;
+        heading.appendChild(pageSpan);
+        headRow.appendChild(heading);
+
+        if (!section.proofread) {
+            const skippedTag = document.createElement('span');
+            skippedTag.className = 'badge-tag';
+            skippedTag.textContent = 'Non-Proofread Section';
+            headRow.appendChild(skippedTag);
+        }
+        secBlock.appendChild(headRow);
+
+        if (filtered.length === 0) {
+            const emptySec = document.createElement('p');
+            emptySec.className = 'text-muted';
+            emptySec.style.fontSize = '0.85rem';
+            emptySec.textContent = 'No flagged sentences in this section.';
+            secBlock.appendChild(emptySec);
+        } else {
+            filtered.forEach(item => {
+                secBlock.appendChild(createProofreadItemElement(item));
+            });
+        }
+
+        elements.proofreadResultsContainer.appendChild(secBlock);
+    });
+}
+
+// ============================================
 // INITIALIZATION
 // ============================================
 async function initApp() {
@@ -1086,6 +1503,7 @@ async function initApp() {
     setupRecommender();
     setupEvaluator();
     setupWordCloud();
+    setupProofreader();
 
     // Check system status
     try {

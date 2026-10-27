@@ -67,6 +67,9 @@
             <button type="button" class="nav-tab" data-tab="tab-wordcloud">
                 Hybrid Keyword Cloud
             </button>
+            <button type="button" class="nav-tab" data-tab="tab-proofread">
+                Federated Proofreader
+            </button>
         </nav>
     </header>
 
@@ -97,6 +100,9 @@
                     </button>
                     <button type="button" class="btn btn--secondary btn--lg" data-switch-tab="tab-evaluator">
                         Run ICML Paper Evaluation
+                    </button>
+                    <button type="button" class="btn btn--secondary btn--lg" data-switch-tab="tab-proofread">
+                        Federated Proofreader
                     </button>
                     <button type="button" class="btn btn--subtle btn--lg" data-switch-tab="tab-wordcloud">
                         Explore Keyword Cloud
@@ -703,6 +709,119 @@
                                 </thead>
                                 <tbody id="keywordsTableBody"></tbody>
                             </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================================================== -->
+        <!-- TAB 4: FEDERATED PROOFREADING & PDF AUDIT SUITE -->
+        <!-- ======================================================== -->
+        <div id="tab-proofread" class="tab-pane">
+            <div class="card panel-header-card mb-lg">
+                <div class="panel-header-content">
+                    <div class="panel-title-group">
+                        <span class="badge-tag">Privacy-Preserving On-Device NLP</span>
+                        <h2>Federated Academic Proofreading & PDF Audit</h2>
+                        <p class="panel-subtitle">
+                            Local DistilBERT sequence classification with Word-Level Saliency Heatmaps, Linguistic Diagnostic Reasoning, and Deep SHAP Attribution.
+                        </p>
+                    </div>
+                    <div class="panel-actions">
+                        <button type="button" class="btn btn--subtle btn--sm" data-switch-tab="tab-overview">
+                            ← Suite Overview
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="split-layout">
+                <!-- Left Input Card -->
+                <div class="card input-card">
+                    <div class="card__header">
+                        <div class="card__title-group">
+                            <span class="step-num">1</span>
+                            <h3>Manuscript / Abstract Input</h3>
+                        </div>
+                        <div class="sample-actions">
+                            <button type="button" class="btn btn--subtle btn--xs" id="proofreadSampleBtn">
+                                Load Sample Abstract
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-group mt-md">
+                        <div class="label-with-counter">
+                            <label for="proofreadText" class="form-label">Manuscript Text</label>
+                            <span class="char-counter" id="proofreadTextCounter">0 words</span>
+                        </div>
+                        <textarea id="proofreadText" class="form-textarea" rows="7"
+                            placeholder="Paste your academic manuscript text or abstract here for grammatical error detection and stylistic refinement..."></textarea>
+                    </div>
+
+                    <div class="form-actions mt-md">
+                        <button type="button" class="btn btn--primary btn--full" id="analyzeManuscriptBtn">
+                            Analyze Manuscript Text
+                        </button>
+                    </div>
+
+                    <div class="form-divider">
+                        <span>OR UPLOAD DIGITAL PDF</span>
+                    </div>
+
+                    <div class="pdf-upload-box">
+                        <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" class="pdf-file-input">
+                        <p class="text-muted mt-xs" style="font-size: 0.8rem;">
+                            Supports research manuscripts up to 20 MB. Front matter, figures, tables, math formulas, and references are automatically filtered.
+                        </p>
+                        <button type="button" class="btn btn--secondary btn--full mt-sm" id="analyzePdfBtn">
+                            Upload & Audit PDF
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right Results Card -->
+                <div class="card results-card">
+                    <div class="card__header">
+                        <div class="card__title-group">
+                            <span class="step-num">2</span>
+                            <h3>Audit Results & Linguistic Diagnostics</h3>
+                        </div>
+                        <div id="proofreadStatusBadge" class="status-indicator">
+                            <span class="status-dot status-dot--active"></span>
+                            <span id="proofreadModelStatusText">Model Ready</span>
+                        </div>
+                    </div>
+
+                    <!-- Summary Plaque -->
+                    <div id="proofreadSummaryBox" class="summary-plaque mt-md">
+                        Awaiting manuscript text or PDF upload...
+                    </div>
+
+                    <!-- PDF Document Metadata Box (Hidden initially) -->
+                    <div id="pdfDocMetadataBox" class="pdf-meta-plaque hidden mt-sm">
+                        <div class="pdf-meta-title" id="pdfDocTitle">Title: -</div>
+                        <div class="pdf-meta-details" id="pdfDocDetails">Pages: -</div>
+                        <ul id="pdfDocWarnings" class="pdf-warnings-list mt-xs"></ul>
+                    </div>
+
+                    <!-- Filter Controls -->
+                    <div class="results-filter-bar mt-md">
+                        <div class="filter-group">
+                            <label class="filter-label" for="proofreadFilterSelect">Filter Sentences:</label>
+                            <select id="proofreadFilterSelect" class="form-select form-select--sm">
+                                <option value="all">Show All Sentences</option>
+                                <option value="errors" selected>Flagged Errors Only</option>
+                                <option value="acceptable">Acceptable Only</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Sentences Container -->
+                    <div id="proofreadResultsContainer" class="proofread-results-list mt-md">
+                        <div class="empty-state">
+                            <p>Submit manuscript text or upload a PDF on the left to inspect grammar verdicts, word heatmaps, and diagnostic recommendations.</p>
                         </div>
                     </div>
                 </div>
