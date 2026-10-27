@@ -1,4 +1,10 @@
 import io
+import sys
+from pathlib import Path
+
+SUITE_DIR = Path(__file__).resolve().parent.parent
+if sys.path[0] != str(SUITE_DIR):
+    sys.path.insert(0, str(SUITE_DIR))
 
 import pytest
 
@@ -30,8 +36,15 @@ def test_pdf_upload_returns_sections_with_pages(client, paper_pdf):
     assert body["summary"] == {"total_sentences": 7, "flagged_sentences": 0,
                                "model_available": False, "sections": 3}
     first = body["sections"][0]["results"][0]
-    assert first == {"sentence": "Academic writing quality matters.", "verdict": "unchecked",
-                     "confidence": None, "note": "Proofreading model unavailable", "page": 1}
+    assert first == {
+        "sentence": "Academic writing quality matters.",
+        "verdict": "unchecked",
+        "confidence": None,
+        "note": "Proofreading model unavailable",
+        "attributions": [],
+        "reasoning": None,
+        "page": 1,
+    }
 
 
 def test_pdf_upload_counts_flagged_sentences(client, paper_pdf, monkeypatch):
