@@ -8,6 +8,16 @@ from flask import Flask, jsonify, render_template, request
 from pdf_pipeline import PDFIngestionError, ingest_pdf, split_sentences
 from pdf_pipeline.pipeline import DEFAULT_MAX_BYTES
 
+try:
+    from reasoning import compute_word_attributions, diagnose_sentence, explain_with_shap
+except ImportError:
+    from .reasoning import compute_word_attributions, diagnose_sentence, explain_with_shap
+
+try:
+    from academic_normalizer import sanitize_academic_sentence
+except ImportError:
+    from .academic_normalizer import sanitize_academic_sentence
+
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = DEFAULT_MAX_BYTES + 1024 * 1024  # PDF limit + form overhead
 
@@ -48,19 +58,27 @@ def get_model():
 
 
 def analyze_sentences(sentences):
-    """Runs each sentence through the real DistilBERT global model."""
+    """Runs each sentence through the real DistilBERT global model with explainability."""
     tokenizer, model, device = get_model()
     if model is None:
         return [{"sentence": s, "verdict": "unchecked", "confidence": None,
-                 "note": "Proofreading model unavailable"} for s in sentences]
+                 "note": "Proofreading model unavailable", "attributions": [], "reasoning": None}
+                for s in sentences]
 
     import torch
     import torch.nn.functional as F
 
     results = []
     for sentence in sentences:
+        # Pre-inference academic sanitization:
+        # Strips bracketed citations (e.g. [2], [11]) and normalizes metric clauses (e.g. 1.5%)
+        # so general English grammar models do not falsely flag standard academic prose,
+        # while keeping the original manuscript sentence intact for display and highlighting.
+        sanitized_sentence = sanitize_academic_sentence(sentence)
+        eval_sentence = sanitized_sentence if sanitized_sentence else sentence
+
         inputs = tokenizer(
-            sentence, truncation=True, padding="max_length", max_length=MAX_LENGTH, return_tensors="pt"
+            eval_sentence, truncation=True, padding="max_length", max_length=MAX_LENGTH, return_tensors="pt"
         )
         inputs = {k: v.to(device) for k, v in inputs.items()}
 
@@ -74,11 +92,23 @@ def analyze_sentences(sentences):
         # 1 = Acceptable, 0 = Unacceptable (CoLA dataset standard)
         verdict = "acceptable" if pred_label == 1 else "error"
 
+        # Compute token attributions and linguistic diagnostic reasoning for errors
+        attributions = []
+        reasoning_data = None
+        if verdict == "error":
+            try:
+                attributions = compute_word_attributions(sentence, model, tokenizer, device, target_class=0)
+                reasoning_data = diagnose_sentence(sentence, attributions)
+            except Exception as e:
+                print(f"[WARNING] Explainability computation failed: {e}")
+
         results.append({
             "sentence": sentence,
             "verdict": verdict,
             "confidence": confidence,
-            "note": "Flagged by federated model" if verdict == "error" else None
+            "note": "Flagged by federated model" if verdict == "error" else None,
+            "attributions": attributions,
+            "reasoning": reasoning_data,
         })
 
     return results
@@ -107,6 +137,21 @@ def api_proofread():
 
     results = analyze_sentences(split_sentences(text))
     return jsonify({"summary": summarize(results), "results": results})
+
+
+@app.route("/api/proofread/explain-shap", methods=["POST"])
+def api_proofread_explain_shap():
+    payload = request.get_json(silent=True) or {}
+    sentence = payload.get("sentence", "").strip()
+    if not sentence:
+        return jsonify({"error": "Please provide 'sentence' in request body."}), 400
+
+    tokenizer, model, device = get_model()
+    if model is None:
+        return jsonify({"error": "Model is not available."}), 503
+
+    shap_result = explain_with_shap(sentence, model, tokenizer, device)
+    return jsonify(shap_result)
 
 
 @app.route("/api/proofread/pdf", methods=["POST"])
@@ -156,5 +201,7 @@ def file_too_large(_error):
 
 
 if __name__ == "__main__":
+    import os
+    port = int(os.environ.get("PORT", 5021))
     get_model()
-    app.run(debug=True)
+    app.run(debug=True, port=port)
