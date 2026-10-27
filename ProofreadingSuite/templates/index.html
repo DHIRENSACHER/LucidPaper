@@ -226,14 +226,25 @@
         async function postAndRender(request, render) {
             try {
                 const response = await fetch(request.url, request.options);
-                const data = await response.json();
+                let data = null;
+                const contentType = response.headers.get('content-type') || '';
+                if (contentType.includes('application/json')) {
+                    data = await response.json().catch(() => null);
+                }
+                if (!response.ok) {
+                    summaryDiv.textContent = (data && data.error) ? data.error : `Request failed (${response.status}: ${response.statusText})`;
+                    return;
+                }
+                if (!data) {
+                    data = await response.json();
+                }
                 if (data.error) {
                     summaryDiv.textContent = data.error;
                     return;
                 }
                 render(data);
             } catch (err) {
-                summaryDiv.textContent = "Error connecting to backend.";
+                summaryDiv.textContent = "Error connecting to backend: " + err.message;
             }
         }
 
