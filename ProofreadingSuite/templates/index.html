@@ -63,7 +63,32 @@
 
         function renderItem(item) {
             const li = el('li', `result-item ${item.verdict}`);
-            li.append(el('div', 'sentence', `"${item.sentence}"`));
+            
+            // Sentence text or Word-Level Heatmap
+            const sentenceDiv = el('div', 'sentence');
+            if (item.attributions && item.attributions.length > 0 && item.verdict === 'error') {
+                sentenceDiv.append('"');
+                item.attributions.forEach((attr, idx) => {
+                    const span = el('span', 'heatmap-word', attr.word);
+                    if (attr.importance > 0.12) {
+                        const alpha = Math.min(0.85, Math.max(0.18, attr.importance * 0.65));
+                        span.style.backgroundColor = `rgba(231, 76, 60, ${alpha})`;
+                        span.style.borderRadius = '3px';
+                        span.style.padding = '1px 4px';
+                        span.title = `Error Contribution: ${(attr.importance * 100).toFixed(0)}%`;
+                    }
+                    sentenceDiv.append(span);
+                    if (idx < item.attributions.length - 1) {
+                        sentenceDiv.append(' ');
+                    }
+                });
+                sentenceDiv.append('"');
+            } else {
+                sentenceDiv.textContent = `"${item.sentence}"`;
+            }
+            li.append(sentenceDiv);
+
+            // Metadata row
             const meta = el('div', 'meta');
             meta.append(el('span', `badge ${item.verdict}`, item.verdict.toUpperCase()));
             if (item.confidence !== null && item.confidence !== undefined) {
@@ -72,6 +97,77 @@
             if (item.page) meta.append(el('span', 'page', `Page ${item.page}`));
             if (item.note) meta.append(el('span', 'note', item.note));
             li.append(meta);
+
+            // Reasoning & Diagnostic Card
+            if (item.reasoning && item.verdict === 'error') {
+                const card = el('div', 'reasoning-card');
+                const header = el('div', 'reasoning-header');
+                header.append(el('span', 'diagnostic-pill', item.reasoning.category));
+                header.append(el('span', 'reasoning-title', 'Diagnostic Reasoning'));
+                card.append(header);
+
+                const exp = el('p', 'reasoning-explanation', item.reasoning.explanation);
+                card.append(exp);
+
+                if (item.reasoning.suggestions && item.reasoning.suggestions.length > 0) {
+                    const sugRow = el('div', 'suggestions-row');
+                    sugRow.append(el('span', 'sug-label', 'Suggested Revision: '));
+                    item.reasoning.suggestions.forEach(sug => {
+                        sugRow.append(el('span', 'suggestion-chip', sug));
+                    });
+                    card.append(sugRow);
+                }
+
+                // On-demand Deep SHAP attribution button
+                const shapRow = el('div', 'shap-row');
+                const shapBtn = el('button', 'btn-shap', 'Deep SHAP Attribution');
+                const shapOutput = el('div', 'shap-output hidden');
+                shapBtn.addEventListener('click', async () => {
+                    shapBtn.disabled = true;
+                    shapBtn.textContent = 'Computing Shapley values...';
+                    try {
+                        const resp = await fetch('/api/proofread/explain-shap', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ sentence: item.sentence })
+                        });
+                        const data = await resp.json();
+                        shapOutput.classList.remove('hidden');
+                        shapOutput.replaceChildren();
+                        if (data.available && data.tokens) {
+                            const table = el('table', 'shap-table');
+                            const thead = el('thead');
+                            thead.innerHTML = '<tr><th style="text-align:left;padding:4px 8px;">Token</th><th style="text-align:right;padding:4px 8px;">Shapley Value (Error Impact)</th></tr>';
+                            table.append(thead);
+                            const tbody = el('tbody');
+                            data.tokens.forEach((tok, i) => {
+                                const val = data.shap_values[i];
+                                const tr = el('tr');
+                                tr.append(el('td', 'code-font', tok));
+                                const valTd = el('td', val > 0 ? 'shap-positive' : 'shap-negative', (val > 0 ? '+' : '') + val.toFixed(4));
+                                tr.append(valTd);
+                                tbody.append(tr);
+                            });
+                            table.append(tbody);
+                            shapOutput.append(table);
+                        } else {
+                            shapOutput.append(el('p', 'hint', data.error || 'SHAP unavailable.'));
+                        }
+                    } catch (e) {
+                        shapOutput.classList.remove('hidden');
+                        shapOutput.textContent = 'Error computing SHAP values.';
+                    } finally {
+                        shapBtn.textContent = 'Deep SHAP Attribution';
+                        shapBtn.disabled = false;
+                    }
+                });
+                shapRow.append(shapBtn);
+                shapRow.append(shapOutput);
+                card.append(shapRow);
+
+                li.append(card);
+            }
+
             return li;
         }
 
