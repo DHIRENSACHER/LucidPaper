@@ -182,6 +182,33 @@ function showToast(message, type = 'info', duration = 3500) {
     }, duration);
 }
 
+async function safeFetchJson(res, defaultErrorMsg = 'Request failed') {
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+        let json = null;
+        try {
+            json = await res.json();
+        } catch (_) {
+            json = null;
+        }
+        if (json) {
+            if (!res.ok) {
+                throw new Error(json.error || json.message || `${defaultErrorMsg} (HTTP ${res.status})`);
+            }
+            return json;
+        }
+    }
+    const text = await res.text().catch(() => '');
+    if (!res.ok) {
+        throw new Error(`${defaultErrorMsg} (HTTP ${res.status}: ${res.statusText || 'Server error'})`);
+    }
+    try {
+        return JSON.parse(text);
+    } catch (_) {
+        throw new Error(`Unexpected non-JSON response from server (HTTP ${res.status})`);
+    }
+}
+
 // ============================================
 // LIVE WORD & CHARACTER COUNTERS
 // ============================================
@@ -1126,12 +1153,7 @@ function setupProofreader() {
                     body: JSON.stringify({ text }),
                 });
 
-                if (!res.ok) {
-                    const err = await res.json();
-                    throw new Error(err.error || 'Proofreading analysis failed.');
-                }
-
-                const data = await res.json();
+                const data = await safeFetchJson(res, 'Proofreading analysis failed');
                 currentProofreadData = { mode: 'text', data };
                 renderProofreadResults(data.results, data.summary);
                 if (elements.pdfDocMetadataBox) elements.pdfDocMetadataBox.classList.add('hidden');
@@ -1165,12 +1187,7 @@ function setupProofreader() {
                     body: formData,
                 });
 
-                if (!res.ok) {
-                    const err = await res.json();
-                    throw new Error(err.error || 'PDF proofreading failed.');
-                }
-
-                const data = await res.json();
+                const data = await safeFetchJson(res, 'PDF proofreading failed');
                 currentProofreadData = { mode: 'pdf', data };
                 renderPdfProofreadResults(data);
                 showToast(`PDF audit complete: ${data.summary.sections} sections, ${data.summary.total_sentences} sentences.`, 'success');
@@ -1348,7 +1365,7 @@ function createProofreadItemElement(item) {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ sentence: item.sentence })
                 });
-                const data = await resp.json();
+                const data = await safeFetchJson(resp, 'SHAP explanation failed');
                 shapOutput.classList.remove('hidden');
                 shapOutput.innerHTML = '';
                 if (data.available && data.tokens) {
