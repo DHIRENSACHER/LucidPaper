@@ -773,11 +773,22 @@ def api_proofread():
     if not isinstance(text, str) or not text.strip():
         return jsonify({"error": "Please provide text in the request body."}), 400
 
-    results = proofreading_module.analyze_sentences(split_sentences(text))
-    return jsonify({
+    sentences = split_sentences(text)
+    grounding = None
+    try:
+        from paper_grounding import build_text_grounding
+        grounding = build_text_grounding(sentences)
+        results = proofreading_module.analyze_sentences(sentences, grounding_context=grounding)
+    except Exception:
+        results = proofreading_module.analyze_sentences(sentences)
+
+    resp = {
         "summary": proofreading_module.summarize(results),
         "results": results
-    })
+    }
+    if grounding and hasattr(grounding, "to_dict"):
+        resp["grounding"] = grounding.to_dict()
+    return jsonify(resp)
 
 
 @app.route("/api/proofread/pdf", methods=["POST"])
@@ -799,13 +810,38 @@ def api_proofread_pdf():
     except Exception as exc:
         return jsonify({"error": f"Failed to ingest PDF: {exc}"}), 500
 
+    raw_sections = [
+        {
+            "heading": section.heading,
+            "page": section.page,
+            "level": section.level,
+            "proofread": section.proofread,
+            "sentences": [s.text for s in section.sentences()],
+        }
+        for section in document.sections
+    ]
+    grounding = None
+    try:
+        from paper_grounding import build_document_grounding_from_sections
+        grounding, _ = build_document_grounding_from_sections(raw_sections, title=document.title)
+    except Exception:
+        pass
+
     sections, all_results = [], []
+    current_flat_idx = 0
     for section in document.sections:
         sentences = section.sentences()
-        results = proofreading_module.analyze_sentences([s.text for s in sentences]) if section.proofread else [
-            {"sentence": s.text, "verdict": "skipped", "confidence": None, "note": None, "attributions": [], "reasoning": None}
-            for s in sentences
-        ]
+        sec_texts = [s.text for s in sentences]
+        if section.proofread:
+            try:
+                results = proofreading_module.analyze_sentences(sec_texts, grounding_context=grounding, start_idx=current_flat_idx)
+            except TypeError:
+                results = proofreading_module.analyze_sentences(sec_texts)
+        else:
+            results = [
+                {"sentence": s.text, "verdict": "skipped", "confidence": None, "note": None, "attributions": [], "reasoning": None}
+                for s in sentences
+            ]
         for result, sentence in zip(results, sentences):
             result["page"] = sentence.page
         all_results.extend(r for r in results if r["verdict"] != "skipped")
@@ -816,10 +852,11 @@ def api_proofread_pdf():
             "proofread": section.proofread,
             "results": results
         })
+        current_flat_idx += len(sentences)
 
     summary = proofreading_module.summarize(all_results)
     summary["sections"] = len(sections)
-    return jsonify({
+    resp = {
         "document": {
             "filename": upload.filename,
             "title": document.title,
@@ -828,7 +865,18 @@ def api_proofread_pdf():
         },
         "summary": summary,
         "sections": sections,
-    })
+    }
+    if grounding and hasattr(grounding, "to_dict"):
+        resp["grounding"] = grounding.to_dict()
+    return jsonify(resp)
+
+
+@app.route("/api/proofread/rewrite", methods=["POST"])
+def api_proofread_rewrite():
+    """Rewrite a sentence with academic grounding and verification."""
+    if proofreading_module is None or not hasattr(proofreading_module, "api_proofread_rewrite"):
+        return jsonify({"error": "Proofreading rewrite module is not available."}), 503
+    return proofreading_module.api_proofread_rewrite()
 
 
 @app.route("/api/proofread/explain-shap", methods=["POST"])

@@ -86,3 +86,31 @@ def test_text_endpoint_uses_academic_splitter(client):
 
 def test_text_endpoint_rejects_empty(client):
     assert client.post("/api/proofread", json={"text": "  "}).status_code == 400
+
+
+def test_text_endpoint_returns_grounding_metadata(client):
+    text = (
+        "Federated optimization across medical centers. "
+        "The criteria were verified on decentralized data."
+    )
+    response = client.post("/api/proofread", json={"text": text})
+    assert response.status_code == 200
+    body = response.get_json()
+    assert "grounding" in body
+    assert body["grounding"]["sentence_count"] == 2
+
+
+def test_rewrite_endpoint_returns_contextual_replacement(client):
+    response = client.post("/api/proofread/rewrite", json={
+        "sentence": "The criteria was evaluated across hospitals [1].",
+        "section_heading": "3. Methodology",
+        "prev_sentence": "We collected patient records.",
+        "title": "Clinical Research Study",
+    })
+    assert response.status_code == 200
+    body = response.get_json()
+    assert "replacement" in body
+    assert "criteria were" in body["replacement"]
+    assert "[1]" in body["replacement"]
+    assert "diff" in body
+    assert "Methodology" in body["grounding_chip"]

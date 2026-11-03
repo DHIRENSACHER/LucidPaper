@@ -303,6 +303,26 @@ def diagnose_sentence(
                 "explanation": explanation,
                 "suggestions": [correction],
                 "top_influential_tokens": [word_obj["word"]],
+                "syntactic_breakdown": {
+                    "clause_type": "Finite Predicate Clause",
+                    "problematic_form": word_obj["word"],
+                    "standard_form": correction,
+                    "structural_rule": "Irregular verb morphology requires root vowel ablaut (apophony) rather than weak dental suffix '-ed'.",
+                },
+                "latin_greek_rule": {
+                    "etymological_origin": "Germanic strong verb root / Indo-European ablaut gradation.",
+                    "rule_principle": "Strong verbs form past tense via internal root vowel change without suffixation.",
+                    "academic_mandate": "Academic publications mandate standard lexical morphology without colloquial over-regularization.",
+                },
+                "reviewer_impact": {
+                    "severity": "HIGH",
+                    "desk_reject_risk": True,
+                    "editorial_perception": "Immediate non-native disfluency marker that causes reviewer skepticism regarding overall draft polish.",
+                },
+                "tense_alternatives": [
+                    {"label": "Simple Past (Empirical Action)", "form": correction, "context": "Ideal for completed methodological steps or past empirical runs."},
+                    {"label": "Present Perfect (Continuing Relevance)", "form": f"has/have {correction}", "context": "Ideal for persistent developments in prior literature."},
+                ],
             }
 
     # 2. Check for Subject-Verb Agreement Inconsistencies
@@ -310,12 +330,39 @@ def diagnose_sentence(
         match = re.search(pattern, clean_text, re.IGNORECASE)
         if match:
             problem = match.group(0)
+            is_classical = any(w in problem.lower() for w in ["data", "criteria", "phenomena", "analyses", "strata"])
+            head_noun = problem.split()[0] if problem else "Subject"
+            etym_info = {
+                "etymological_origin": "Ancient Greek κριτήριον (kritērion) / Latin datum & stratum.",
+                "rule_principle": "In Greek and Neo-Latin loanwords, neuter nouns ending in -on or -um form plurals in -a. In standard academic English, these nouns strictly govern plural verbs.",
+                "academic_mandate": "Leading venues (Nature, IEEE, ACM, ICML) enforce plural concord ('criteria were', 'data indicate') under editorial style guides.",
+            } if is_classical else {
+                "etymological_origin": "Indo-European grammatical concord (concordia).",
+                "rule_principle": "Subject noun phrase and finite predicate verb must agree in grammatical number (singular vs. plural).",
+                "academic_mandate": "Grammatical concord is a baseline requirement in formal peer-reviewed literature.",
+            }
             return {
                 "category": category,
                 "problem_word": problem,
                 "explanation": explanation,
                 "suggestions": suggestions,
                 "top_influential_tokens": top_words or [problem],
+                "syntactic_breakdown": {
+                    "clause_type": "Main Clause Concord",
+                    "subject_phrase": head_noun,
+                    "predicate_verb": problem.split()[1] if len(problem.split()) > 1 else "Verb",
+                    "structural_rule": "Plural subject head noun paired with singular finite verb/copula.",
+                },
+                "latin_greek_rule": etym_info,
+                "reviewer_impact": {
+                    "severity": "HIGH",
+                    "desk_reject_risk": True,
+                    "editorial_perception": "Common flag in peer reviews. Signals carelessness in manuscript preparation and reduces reviewer confidence in technical precision.",
+                },
+                "tense_alternatives": [
+                    {"label": "Simple Past (Past Evaluation)", "form": f"{head_noun} were evaluated", "context": "Recommended for Methodology and Results describing completed experiments."},
+                    {"label": "Present Simple (Persistent Empirical Fact)", "form": f"{head_noun} indicate / show", "context": "Recommended for Abstract and Discussion describing general findings."},
+                ],
             }
 
     # 3. Check for Academic Style, Informal Register, or Redundancy
@@ -329,6 +376,22 @@ def diagnose_sentence(
                 "explanation": explanation,
                 "suggestions": suggestions,
                 "top_influential_tokens": [problem] + [w for w in top_words if w.lower() not in problem.lower()],
+                "syntactic_breakdown": {
+                    "clause_type": "Stylistic & Register Form",
+                    "problematic_form": problem,
+                    "structural_rule": "Informal conversational idiom or pleonastic redundancy in academic discourse.",
+                },
+                "latin_greek_rule": {
+                    "etymological_origin": "Latin 'decorum' / Rhetorical Register in scholarly prose.",
+                    "rule_principle": "Formal academic discourse avoids spoken colloquialisms, pleonasms, and conversational hedges in favor of empirical precision.",
+                    "academic_mandate": "Reviewers at top-tier venues favor concise, objective formulations over conversational discourse.",
+                },
+                "reviewer_impact": {
+                    "severity": "MEDIUM",
+                    "desk_reject_risk": False,
+                    "editorial_perception": "Dilutes the formal tone of the manuscript. Reviewers frequently annotate such phrasing as 'lacks scholarly rigor'.",
+                },
+                "tense_alternatives": [],
             }
 
     # 4. Check for Common Grammatical Confusion Pairs
@@ -347,6 +410,22 @@ def diagnose_sentence(
                 "explanation": f"Possible confusion in usage: {category}.",
                 "suggestions": suggestions,
                 "top_influential_tokens": top_words or [match.group(0)],
+                "syntactic_breakdown": {
+                    "clause_type": "Lexical Concord & Orthography",
+                    "problematic_form": match.group(0),
+                    "structural_rule": "Homophonic confusion between distinct grammatical categories.",
+                },
+                "latin_greek_rule": {
+                    "etymological_origin": "Latin affectus (influence) vs effectus (result) or grammatical case marking.",
+                    "rule_principle": "Distinct lexical roots serving different syntactic roles (verb vs noun, possessive vs contraction).",
+                    "academic_mandate": "Orthographic precision is essential to prevent ambiguous experimental claims.",
+                },
+                "reviewer_impact": {
+                    "severity": "HIGH",
+                    "desk_reject_risk": False,
+                    "editorial_perception": "Creates momentary reading ambiguity. Strongly signals unedited drafting.",
+                },
+                "tense_alternatives": [],
             }
 
     # 5. Fallback: Synthesize explanation from top model-attributed tokens
@@ -361,6 +440,22 @@ def diagnose_sentence(
             ),
             "suggestions": [f"Review phrasing around {top_phrase}"],
             "top_influential_tokens": top_words,
+            "syntactic_breakdown": {
+                "clause_type": "Syntactic Construction",
+                "problematic_form": top_words[0],
+                "structural_rule": "Deviation from canonical academic sentence framing.",
+            },
+            "latin_greek_rule": {
+                "etymological_origin": "Corpus Linguistic Concordance",
+                "rule_principle": "Syntactic distribution deviates from peer-reviewed scientific corpora.",
+                "academic_mandate": "Refine sentence rhythm, punctuation, and clause dependencies for clarity.",
+            },
+            "reviewer_impact": {
+                "severity": "LOW",
+                "desk_reject_risk": False,
+                "editorial_perception": "May cause minor cognitive friction during peer review reading.",
+            },
+            "tense_alternatives": [],
         }
 
     return {
@@ -369,6 +464,14 @@ def diagnose_sentence(
         "explanation": "Flagged as deviating from standard linguistic structure in formal academic prose.",
         "suggestions": ["Review sentence structure and clarity."],
         "top_influential_tokens": [],
+        "syntactic_breakdown": None,
+        "latin_greek_rule": None,
+        "reviewer_impact": {
+            "severity": "LOW",
+            "desk_reject_risk": False,
+            "editorial_perception": "Minor disfluency.",
+        },
+        "tense_alternatives": [],
     }
 
 

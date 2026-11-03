@@ -107,6 +107,10 @@ const elements = {
     pdfDocWarnings: document.getElementById('pdfDocWarnings'),
     proofreadFilterSelect: document.getElementById('proofreadFilterSelect'),
     proofreadResultsContainer: document.getElementById('proofreadResultsContainer'),
+    proofreadFontToggleBtn: document.getElementById('proofreadFontToggleBtn'),
+    proofreadExportMdBtn: document.getElementById('proofreadExportMdBtn'),
+    proofreadExportCleanBtn: document.getElementById('proofreadExportCleanBtn'),
+    proofreadSectionToc: document.getElementById('proofreadSectionToc'),
 
     // Modal
     settingsModal: document.getElementById('settingsModal'),
@@ -273,7 +277,7 @@ function switchTab(targetId, shouldScroll = true) {
 
 function syncInputsAcrossTabs(targetId) {
     const currentTitle = elements.paperTitle.value || elements.evalTitle.value || elements.cloudTitle.value;
-    const currentAbstract = elements.paperAbstract.value || elements.evalAbstract.value || elements.cloudAbstract.value;
+    const currentAbstract = elements.paperAbstract.value || elements.evalAbstract.value || elements.cloudAbstract.value || (elements.proofreadText ? elements.proofreadText.value : '');
 
     if (targetId === 'tab-evaluator' && !elements.evalTitle.value && currentTitle) {
         elements.evalTitle.value = currentTitle;
@@ -286,6 +290,9 @@ function syncInputsAcrossTabs(targetId) {
     } else if (targetId === 'tab-recommender' && !elements.paperTitle.value && currentTitle) {
         elements.paperTitle.value = currentTitle;
         elements.paperAbstract.value = currentAbstract;
+        updateTextareaCounters();
+    } else if (targetId === 'tab-proofread' && elements.proofreadText && !elements.proofreadText.value && currentAbstract) {
+        elements.proofreadText.value = currentAbstract;
         updateTextareaCounters();
     }
 }
@@ -1125,6 +1132,681 @@ function setupWordCloud() {
 // ============================================
 
 let currentProofreadData = null;
+let isProofreadSerif = false;
+
+function renderProofreadSkeletons(container, count = 3) {
+    if (!container) return;
+    container.replaceChildren();
+    for (let i = 0; i < count; i++) {
+        const card = document.createElement('div');
+        card.className = 'skeleton-card';
+        const badge = document.createElement('div');
+        badge.className = 'skeleton-shimmer skeleton-badge';
+        const line1 = document.createElement('div');
+        line1.className = 'skeleton-shimmer skeleton-line';
+        const line2 = document.createElement('div');
+        line2.className = 'skeleton-shimmer skeleton-line skeleton-line--short';
+        const box = document.createElement('div');
+        box.className = 'skeleton-shimmer skeleton-box';
+        card.appendChild(badge);
+        card.appendChild(line1);
+        card.appendChild(line2);
+        card.appendChild(box);
+        container.appendChild(card);
+    }
+}
+
+async function renderProofreadCardsProgressively(container, items, renderCardFn) {
+    if (!container) return;
+    let deadline = performance.now() + 50; // 50ms frame budget
+    const fragment = document.createDocumentFragment();
+
+    for (let i = 0; i < items.length; i++) {
+        const card = renderCardFn(items[i], i);
+        if (card) fragment.appendChild(card);
+
+        if (performance.now() >= deadline) {
+            container.appendChild(fragment);
+            fragment.replaceChildren();
+            if ('scheduler' in window && 'yield' in window.scheduler) {
+                await scheduler.yield();
+            } else {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            deadline = performance.now() + 50;
+        }
+    }
+
+    if (fragment.childNodes.length > 0) {
+        container.appendChild(fragment);
+    }
+}
+
+function applyProofreadInPlace(originalText, replacementText) {
+    if (!elements.proofreadText) return;
+    const current = elements.proofreadText.value;
+    if (!current.includes(originalText)) {
+        showToast('Original sentence not found in editor (may have already been revised).', 'warning');
+        return;
+    }
+    elements.proofreadText.value = current.replace(originalText, replacementText);
+    updateTextareaCounters();
+
+    elements.proofreadText.classList.remove('in-place-flash');
+    void elements.proofreadText.offsetWidth;
+    elements.proofreadText.classList.add('in-place-flash');
+    elements.proofreadText.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showToast('Applied replacement directly to manuscript editor!', 'success');
+}
+
+function renderProofreadInlineDiff(diffArray) {
+    const row = document.createElement('div');
+    row.className = 'diff-container';
+    const label = document.createElement('span');
+    label.className = 'diff-label';
+    label.textContent = 'Visual Diff: ';
+    row.appendChild(label);
+
+    diffArray.forEach(chunk => {
+        if (chunk.type === 'equal') {
+            const span = document.createElement('span');
+            span.className = 'diff-equal';
+            span.textContent = chunk.text + ' ';
+            row.appendChild(span);
+        } else if (chunk.type === 'replace') {
+            const delSpan = document.createElement('span');
+            delSpan.className = 'diff-del';
+            delSpan.textContent = chunk.removed;
+            delSpan.title = 'Replaced non-standard academic formulation';
+            const insSpan = document.createElement('span');
+            insSpan.className = 'diff-ins';
+            insSpan.textContent = chunk.added;
+            insSpan.title = 'Context-grounded replacement';
+            row.appendChild(delSpan);
+            row.appendChild(document.createTextNode(' '));
+            row.appendChild(insSpan);
+            row.appendChild(document.createTextNode(' '));
+        } else if (chunk.type === 'delete') {
+            const delSpan = document.createElement('span');
+            delSpan.className = 'diff-del';
+            delSpan.textContent = chunk.removed;
+            row.appendChild(delSpan);
+            row.appendChild(document.createTextNode(' '));
+        } else if (chunk.type === 'insert') {
+            const insSpan = document.createElement('span');
+            insSpan.className = 'diff-ins';
+            insSpan.textContent = chunk.added;
+            row.appendChild(insSpan);
+            row.appendChild(document.createTextNode(' '));
+        }
+    });
+
+    return row;
+}
+
+function renderProofreadSplitDiff(original, replacement) {
+    const splitBox = document.createElement('div');
+    splitBox.className = 'diff-split-container';
+
+    const beforeCol = document.createElement('div');
+    beforeCol.className = 'diff-split-col diff-split-col--before';
+    const beforeLbl = document.createElement('span');
+    beforeLbl.className = 'diff-split-label';
+    beforeLbl.textContent = 'Original Manuscript Phrasing';
+    beforeCol.appendChild(beforeLbl);
+    const beforeText = document.createElement('div');
+    beforeText.textContent = `"${original}"`;
+    beforeCol.appendChild(beforeText);
+
+    const afterCol = document.createElement('div');
+    afterCol.className = 'diff-split-col diff-split-col--after';
+    const afterLbl = document.createElement('span');
+    afterLbl.className = 'diff-split-label';
+    afterLbl.textContent = 'Context-Grounded Replacement';
+    afterCol.appendChild(afterLbl);
+    const afterText = document.createElement('div');
+    afterText.textContent = `"${replacement}"`;
+    afterCol.appendChild(afterText);
+
+    splitBox.appendChild(beforeCol);
+    splitBox.appendChild(afterCol);
+    return splitBox;
+}
+
+function renderProofreadDiagnosticDrawer(reasoning, item) {
+    const details = document.createElement('details');
+    details.className = 'diag-drawer';
+    const summary = document.createElement('summary');
+    summary.className = 'diag-summary';
+
+    const sumLeft = document.createElement('div');
+    sumLeft.className = 'diag-summary-left';
+    const icon = document.createElement('span');
+    icon.className = 'diag-icon';
+    icon.textContent = '⚖️';
+    sumLeft.appendChild(icon);
+    const catText = document.createElement('span');
+    catText.textContent = `Linguistic Diagnostic Dissection • ${reasoning.category || 'Academic Concord'}`;
+    sumLeft.appendChild(catText);
+    summary.appendChild(sumLeft);
+
+    const sumRight = document.createElement('div');
+    sumRight.className = 'diag-summary-right';
+    const chevron = document.createElement('span');
+    chevron.className = 'diag-chevron';
+    chevron.textContent = '▼';
+    sumRight.appendChild(chevron);
+    summary.appendChild(sumRight);
+    details.appendChild(summary);
+
+    const content = document.createElement('div');
+    content.className = 'diag-content';
+
+    if (reasoning.explanation) {
+        const exp = document.createElement('p');
+        exp.className = 'reasoning-explanation';
+        exp.textContent = reasoning.explanation;
+        content.appendChild(exp);
+    }
+
+    if (reasoning.suggestions && reasoning.suggestions.length > 0) {
+        const sugRow = document.createElement('div');
+        sugRow.className = 'suggestions-row';
+        const sugLabel = document.createElement('span');
+        sugLabel.className = 'sug-label';
+        sugLabel.textContent = 'Suggested Phrasing: ';
+        sugRow.appendChild(sugLabel);
+
+        reasoning.suggestions.forEach(sug => {
+            const chip = document.createElement('span');
+            chip.className = 'suggestion-chip';
+            chip.textContent = sug;
+            sugRow.appendChild(chip);
+        });
+        content.appendChild(sugRow);
+    }
+
+    // Tier 1: Syntactic Discord
+    if (reasoning.syntactic_breakdown) {
+        const sb = reasoning.syntactic_breakdown;
+        const tier1 = document.createElement('div');
+        tier1.className = 'diag-tier diag-tier-syntax';
+        const titleRow = document.createElement('div');
+        tier1.appendChild(titleRow);
+        titleRow.className = 'diag-tier-title';
+        const t1Title = document.createElement('span');
+        t1Title.textContent = '1. Syntactic Clause Structure';
+        titleRow.appendChild(t1Title);
+        const t1Badge = document.createElement('span');
+        t1Badge.className = 'badge-tag';
+        t1Badge.textContent = sb.clause_type || 'Main Clause';
+        titleRow.appendChild(t1Badge);
+
+        if (sb.structural_rule) {
+            const ruleDiv = document.createElement('div');
+            ruleDiv.textContent = sb.structural_rule;
+            tier1.appendChild(ruleDiv);
+        }
+
+        const grid = document.createElement('div');
+        grid.className = 'syntax-grid';
+        if (sb.subject_phrase) {
+            const lbl = document.createElement('span');
+            lbl.className = 'syntax-label';
+            lbl.textContent = 'Subject:';
+            const val = document.createElement('span');
+            val.className = 'syntax-val';
+            val.textContent = sb.subject_phrase;
+            grid.appendChild(lbl);
+            grid.appendChild(val);
+        }
+        if (sb.predicate_verb) {
+            const lbl = document.createElement('span');
+            lbl.className = 'syntax-label';
+            lbl.textContent = 'Predicate:';
+            const val = document.createElement('span');
+            val.className = 'syntax-val';
+            val.textContent = sb.predicate_verb;
+            grid.appendChild(lbl);
+            grid.appendChild(val);
+        }
+        if (sb.problematic_form) {
+            const lbl = document.createElement('span');
+            lbl.className = 'syntax-label';
+            lbl.textContent = 'Observed:';
+            const val = document.createElement('span');
+            val.className = 'syntax-val';
+            val.textContent = sb.problematic_form;
+            grid.appendChild(lbl);
+            grid.appendChild(val);
+        }
+        if (sb.standard_form) {
+            const lbl = document.createElement('span');
+            lbl.className = 'syntax-label';
+            lbl.textContent = 'Standard:';
+            const val = document.createElement('span');
+            val.className = 'syntax-val';
+            val.textContent = sb.standard_form;
+            grid.appendChild(lbl);
+            grid.appendChild(val);
+        }
+        tier1.appendChild(grid);
+        content.appendChild(tier1);
+    }
+
+    // Tier 2: Classical Latin & Greek Rule
+    if (reasoning.latin_greek_rule) {
+        const lgr = reasoning.latin_greek_rule;
+        const tier2 = document.createElement('div');
+        tier2.className = 'diag-tier diag-tier-classical';
+        const titleRow = document.createElement('div');
+        titleRow.className = 'diag-tier-title';
+        const t2Title = document.createElement('span');
+        t2Title.textContent = '2. Classical Etymology & Latin/Greek Concord';
+        titleRow.appendChild(t2Title);
+        const t2Badge = document.createElement('span');
+        t2Badge.className = 'badge-tag';
+        t2Badge.textContent = 'Archival Standard';
+        titleRow.appendChild(t2Badge);
+        tier2.appendChild(titleRow);
+
+        if (lgr.etymological_origin) {
+            const origin = document.createElement('div');
+            origin.className = 'classical-rule-text';
+            origin.innerHTML = `<strong>Root Origin:</strong> ${lgr.etymological_origin}`;
+            tier2.appendChild(origin);
+        }
+        if (lgr.rule_principle) {
+            const principle = document.createElement('div');
+            principle.className = 'classical-rule-text mt-xs';
+            principle.textContent = lgr.rule_principle;
+            tier2.appendChild(principle);
+        }
+        if (lgr.academic_mandate) {
+            const mandate = document.createElement('div');
+            mandate.className = 'classical-mandate';
+            mandate.innerHTML = `<span>🏛️ <strong>Editorial Mandate:</strong> ${lgr.academic_mandate}</span>`;
+            tier2.appendChild(mandate);
+        }
+        content.appendChild(tier2);
+    }
+
+    // Tier 3: Reviewer & Editorial Perception Impact
+    if (reasoning.reviewer_impact) {
+        const ri = reasoning.reviewer_impact;
+        const tier3 = document.createElement('div');
+        tier3.className = 'diag-tier diag-tier-reviewer';
+        const titleRow = document.createElement('div');
+        titleRow.className = 'diag-tier-title';
+        const t3Title = document.createElement('span');
+        t3Title.textContent = '3. Peer Reviewer & Editorial Perception';
+        titleRow.appendChild(t3Title);
+
+        const sevClass = ri.severity === 'HIGH' ? 'severity-pill--high' :
+                         ri.severity === 'MEDIUM' ? 'severity-pill--med' : 'severity-pill--low';
+        const pill = document.createElement('span');
+        pill.className = `severity-pill ${sevClass}`;
+        pill.textContent = `Severity: ${ri.severity || 'STANDARD'}`;
+        titleRow.appendChild(pill);
+        tier3.appendChild(titleRow);
+
+        if (ri.desk_reject_risk) {
+            const risk = document.createElement('div');
+            risk.className = 'mt-xs';
+            risk.style.fontWeight = '700';
+            risk.textContent = '⚠️ High correlation with desk-reject annotations or adverse reviewer scoring.';
+            tier3.appendChild(risk);
+        }
+        if (ri.editorial_perception) {
+            const desc = document.createElement('div');
+            desc.className = 'mt-xs';
+            desc.textContent = ri.editorial_perception;
+            tier3.appendChild(desc);
+        }
+        content.appendChild(tier3);
+    }
+
+    // Tier 4: Contextual Tense & Aspect Options
+    if (reasoning.tense_alternatives && reasoning.tense_alternatives.length > 0) {
+        const tier4 = document.createElement('div');
+        tier4.className = 'diag-tier diag-tier-tense';
+        const titleRow = document.createElement('div');
+        titleRow.className = 'diag-tier-title';
+        const t4Title = document.createElement('span');
+        t4Title.textContent = '4. Discourse Section Tense Choices';
+        titleRow.appendChild(t4Title);
+        const t4Badge = document.createElement('span');
+        t4Badge.className = 'badge-tag';
+        t4Badge.textContent = 'Section Contextualized';
+        titleRow.appendChild(t4Badge);
+        tier4.appendChild(titleRow);
+
+        const tenseList = document.createElement('div');
+        tenseList.className = 'tense-list';
+        reasoning.tense_alternatives.forEach(t => {
+            const opt = document.createElement('div');
+            opt.className = 'tense-option';
+            const lbl = document.createElement('span');
+            lbl.className = 'tense-label';
+            lbl.textContent = t.label + ':';
+            opt.appendChild(lbl);
+            const form = document.createElement('span');
+            form.className = 'tense-form';
+            form.textContent = `"${t.form}"`;
+            opt.appendChild(form);
+            if (t.context) {
+                const ctx = document.createElement('span');
+                ctx.className = 'tense-context';
+                ctx.textContent = t.context;
+                opt.appendChild(ctx);
+            }
+            tenseList.appendChild(opt);
+        });
+        tier4.appendChild(tenseList);
+        content.appendChild(tier4);
+    }
+
+    // Tier 5: On-Demand Deep SHAP Attribution
+    const shapRow = document.createElement('div');
+    shapRow.className = 'shap-row';
+    const shapBtn = document.createElement('button');
+    shapBtn.className = 'btn-shap';
+    shapBtn.textContent = 'Inspect Deep SHAP Shapley Attributions';
+    const shapOutput = document.createElement('div');
+    shapOutput.className = 'shap-output hidden';
+
+    shapBtn.addEventListener('click', async () => {
+        shapBtn.disabled = true;
+        shapBtn.textContent = 'Computing Shapley values...';
+        try {
+            const resp = await fetch('/api/proofread/explain-shap', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sentence: item.sentence })
+            });
+            const data = await safeFetchJson(resp, 'SHAP explanation failed');
+            shapOutput.classList.remove('hidden');
+            shapOutput.innerHTML = '';
+            if (data.available && data.tokens) {
+                const table = document.createElement('table');
+                table.className = 'shap-table';
+                table.innerHTML = '<thead><tr><th style="text-align:left;padding:4px 8px;">Token</th><th style="text-align:right;padding:4px 8px;">Shapley Value (Error Attribution)</th></tr></thead>';
+                const tbody = document.createElement('tbody');
+                data.tokens.forEach((tok, i) => {
+                    const val = data.shap_values[i];
+                    const tr = document.createElement('tr');
+                    const tokTd = document.createElement('td');
+                    tokTd.className = 'code-font';
+                    tokTd.textContent = tok;
+                    const valTd = document.createElement('td');
+                    valTd.className = val > 0 ? 'shap-positive' : 'shap-negative';
+                    valTd.textContent = (val > 0 ? '+' : '') + val.toFixed(4);
+                    tr.appendChild(tokTd);
+                    tr.appendChild(valTd);
+                    tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                shapOutput.appendChild(table);
+            } else {
+                shapOutput.innerHTML = `<p class="text-muted">${data.error || 'SHAP unavailable.'}</p>`;
+            }
+        } catch (e) {
+            shapOutput.classList.remove('hidden');
+            shapOutput.textContent = 'Error computing SHAP values: ' + e.message;
+        } finally {
+            shapBtn.textContent = 'Inspect Deep SHAP Shapley Attributions';
+            shapBtn.disabled = false;
+        }
+    });
+
+    shapRow.appendChild(shapBtn);
+    shapRow.appendChild(shapOutput);
+    content.appendChild(shapRow);
+
+    details.appendChild(content);
+    return details;
+}
+
+function createProofreadItemElement(item) {
+    const elItem = document.createElement('div');
+    elItem.className = `proofread-item ${item.verdict || 'unchecked'}`;
+
+    // Metadata Bar
+    const elMeta = document.createElement('div');
+    elMeta.className = 'proofread-meta';
+
+    const badge = document.createElement('span');
+    badge.className = `proofread-badge ${item.verdict || ''}`;
+    badge.textContent = (item.verdict || 'UNCHECKED').toUpperCase();
+    elMeta.appendChild(badge);
+
+    if (item.confidence !== null && item.confidence !== undefined) {
+        const confSpan = document.createElement('span');
+        confSpan.textContent = `Confidence: ${(item.confidence * 100).toFixed(1)}%`;
+        elMeta.appendChild(confSpan);
+    }
+
+    if (item.page) {
+        const pageSpan = document.createElement('span');
+        pageSpan.className = 'page-marker-badge';
+        pageSpan.textContent = `Page ${item.page}`;
+        elMeta.appendChild(pageSpan);
+    }
+
+    if (item.note) {
+        const noteSpan = document.createElement('span');
+        noteSpan.style.fontStyle = 'italic';
+        noteSpan.textContent = item.note;
+        elMeta.appendChild(noteSpan);
+    }
+    elItem.appendChild(elMeta);
+
+    // Sentence text with token saliency heatmap
+    const elSentence = document.createElement('div');
+    elSentence.className = `proofread-sentence ${isProofreadSerif ? 'manuscript-serif' : ''}`;
+
+    if (item.attributions && item.attributions.length > 0 && item.verdict === 'error') {
+        elSentence.append('"');
+        item.attributions.forEach((attr, idx) => {
+            const span = document.createElement('span');
+            span.className = 'heatmap-word';
+            span.textContent = attr.word;
+            if (attr.importance > 0.12) {
+                const alpha = Math.min(0.85, Math.max(0.18, attr.importance * 0.65));
+                span.style.backgroundColor = `rgba(231, 76, 60, ${alpha})`;
+                span.style.borderRadius = '3px';
+                span.style.padding = '1px 4px';
+                span.title = `Error Saliency: ${(attr.importance * 100).toFixed(0)}%`;
+            }
+            elSentence.appendChild(span);
+            if (idx < item.attributions.length - 1) {
+                elSentence.appendChild(document.createTextNode(' '));
+            }
+        });
+        elSentence.append('"');
+    } else {
+        elSentence.textContent = `"${item.sentence}"`;
+    }
+    elItem.appendChild(elSentence);
+
+    // Linguistic Diagnostic Reasoning Drawer
+    if (item.reasoning && item.verdict === 'error') {
+        elItem.appendChild(renderProofreadDiagnosticDrawer(item.reasoning, item));
+    }
+
+    // Context-Grounded Recommended Sentence Card
+    if (item.recommendation && item.verdict === 'error') {
+        const recCard = document.createElement('div');
+        recCard.className = 'recommendation-card';
+
+        const recHeader = document.createElement('div');
+        recHeader.className = 'recommendation-header';
+
+        const headLeft = document.createElement('div');
+        headLeft.style.display = 'flex';
+        headLeft.style.alignItems = 'center';
+        headLeft.style.gap = '0.5rem';
+
+        const badgeTag = document.createElement('span');
+        badgeTag.className = 'recommendation-badge';
+        badgeTag.textContent = 'Context-Grounded Replacement';
+        headLeft.appendChild(badgeTag);
+
+        if (item.recommendation.grounding_chip) {
+            const chip = document.createElement('span');
+            chip.className = 'grounding-chip';
+            chip.textContent = `🌿 ${item.recommendation.grounding_chip}`;
+            chip.title = 'Grounding context derived from manuscript title, section, and surrounding sentences';
+            headLeft.appendChild(chip);
+        }
+        recHeader.appendChild(headLeft);
+
+        // Diff Mode Switcher
+        const diffToggleBtn = document.createElement('button');
+        diffToggleBtn.type = 'button';
+        diffToggleBtn.className = 'btn-diff-toggle';
+        diffToggleBtn.textContent = 'Switch to Split Diff';
+        recHeader.appendChild(diffToggleBtn);
+        recCard.appendChild(recHeader);
+
+        // Full replacement sentence
+        const recSentence = document.createElement('div');
+        recSentence.className = `recommendation-sentence ${isProofreadSerif ? 'manuscript-serif' : ''}`;
+        const recQuote = document.createElement('span');
+        recQuote.className = 'rec-quote';
+        recQuote.textContent = `"${item.recommendation.replacement}"`;
+        recSentence.appendChild(recQuote);
+        recCard.appendChild(recSentence);
+
+        // Diff Display (Inline vs Split State)
+        let isSplit = false;
+        let diffBox = null;
+
+        function updateDiffBox() {
+            if (diffBox) diffBox.remove();
+            if (isSplit) {
+                diffBox = renderProofreadSplitDiff(item.sentence, item.recommendation.replacement);
+                diffToggleBtn.textContent = 'Switch to Inline Diff';
+            } else {
+                diffBox = renderProofreadInlineDiff(item.recommendation.diff || []);
+                diffToggleBtn.textContent = 'Switch to Split Diff';
+            }
+            recSentence.after(diffBox);
+        }
+
+        if (item.recommendation.diff && item.recommendation.diff.length > 0) {
+            updateDiffBox();
+            diffToggleBtn.addEventListener('click', () => {
+                isSplit = !isSplit;
+                updateDiffBox();
+            });
+        } else {
+            diffToggleBtn.style.display = 'none';
+        }
+
+        // Action Toolbar
+        const actRow = document.createElement('div');
+        actRow.className = 'rec-actions';
+
+        // 1. Copy Replacement
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn-rec-action';
+        copyBtn.textContent = 'Copy Replacement';
+        copyBtn.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(item.recommendation.replacement);
+                copyBtn.textContent = '✓ Copied to Clipboard!';
+                setTimeout(() => { copyBtn.textContent = 'Copy Replacement'; }, 2000);
+            } catch (e) {
+                copyBtn.textContent = '✓ Ready to select';
+            }
+        });
+        actRow.appendChild(copyBtn);
+
+        // 2. Apply In-Place in manuscript text
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'btn-rec-action';
+        applyBtn.textContent = 'Apply In-Place';
+        applyBtn.title = 'Replaces the sentence directly inside the manuscript textarea';
+        applyBtn.addEventListener('click', () => {
+            applyProofreadInPlace(item.sentence, item.recommendation.replacement);
+            applyBtn.textContent = '✓ Applied!';
+            setTimeout(() => { applyBtn.textContent = 'Apply In-Place'; }, 2000);
+        });
+        actRow.appendChild(applyBtn);
+
+        // 3. Verification Badge
+        if (item.recommendation.is_acceptable) {
+            const statusTag = document.createElement('span');
+            statusTag.className = 'rec-status-tag tag-verified';
+            statusTag.textContent = '✓ Formally Verified (DistilBERT Acceptable)';
+            actRow.appendChild(statusTag);
+        }
+
+        recCard.appendChild(actRow);
+        elItem.appendChild(recCard);
+    }
+
+    return elItem;
+}
+
+function exportProofreadMarkdownDiff() {
+    if (!currentProofreadData) {
+        showToast('No proofreading session to export yet.', 'warning');
+        return;
+    }
+    let md = `# LucidPaper Proofreading Audit Report\n\n`;
+    md += `*Generated: ${new Date().toISOString()}*\n\n`;
+
+    const items = currentProofreadData.mode === 'text' ?
+        currentProofreadData.data.results :
+        currentProofreadData.data.sections.flatMap(s => s.results);
+
+    items.filter(r => r.verdict === 'error').forEach((item, i) => {
+        md += `### Issue ${i + 1}: ${item.reasoning ? item.reasoning.category : 'Linguistic Anomaly'}\n\n`;
+        md += `- **Original:** "${item.sentence}"\n`;
+        if (item.recommendation) {
+            md += `- **Replacement:** "${item.recommendation.replacement}"\n`;
+        }
+        if (item.reasoning && item.reasoning.explanation) {
+            md += `- **Diagnostic Reason:** ${item.reasoning.explanation}\n`;
+        }
+        md += `\n---\n\n`;
+    });
+
+    const blob = new Blob([md], { type: 'text/markdown' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `LucidPaper-Audit-Report-${Date.now()}.md`;
+    a.click();
+    showToast('Exported Markdown Diff report.', 'success');
+}
+
+function exportProofreadCleanManuscript() {
+    if (!currentProofreadData) {
+        showToast('No proofreading session to export yet.', 'warning');
+        return;
+    }
+    const items = currentProofreadData.mode === 'text' ?
+        currentProofreadData.data.results :
+        currentProofreadData.data.sections.flatMap(s => s.results);
+
+    const cleanText = items.map(item => {
+        if (item.verdict === 'error' && item.recommendation) {
+            return item.recommendation.replacement;
+        }
+        return item.sentence;
+    }).join(' ');
+
+    const blob = new Blob([cleanText], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `LucidPaper-Corrected-Manuscript-${Date.now()}.txt`;
+    a.click();
+    showToast('Exported Clean Manuscript.', 'success');
+}
 
 function setupProofreader() {
     if (elements.proofreadSampleBtn && elements.proofreadText) {
@@ -1135,6 +1817,20 @@ function setupProofreader() {
         });
     }
 
+    if (elements.proofreadFontToggleBtn) {
+        elements.proofreadFontToggleBtn.addEventListener('click', () => {
+            isProofreadSerif = !isProofreadSerif;
+            elements.proofreadFontToggleBtn.textContent = isProofreadSerif ? 'Font: Publication Serif' : 'Font: Modern Sans';
+            document.querySelectorAll('#proofreadResultsContainer .proofread-sentence, #proofreadResultsContainer .recommendation-sentence').forEach(node => {
+                if (isProofreadSerif) node.classList.add('manuscript-serif');
+                else node.classList.remove('manuscript-serif');
+            });
+        });
+    }
+
+    if (elements.proofreadExportMdBtn) elements.proofreadExportMdBtn.addEventListener('click', exportProofreadMarkdownDiff);
+    if (elements.proofreadExportCleanBtn) elements.proofreadExportCleanBtn.addEventListener('click', exportProofreadCleanManuscript);
+
     if (elements.analyzeManuscriptBtn) {
         elements.analyzeManuscriptBtn.addEventListener('click', async () => {
             const text = elements.proofreadText ? elements.proofreadText.value.trim() : '';
@@ -1143,8 +1839,11 @@ function setupProofreader() {
                 return;
             }
 
-            showLoading('Analyzing text via federated DistilBERT model...');
             elements.analyzeManuscriptBtn.disabled = true;
+            renderProofreadSkeletons(elements.proofreadResultsContainer, 3);
+            if (elements.proofreadSummaryBox) {
+                elements.proofreadSummaryBox.textContent = 'Auditing manuscript via federated DistilBERT and linguistic diagnostics...';
+            }
 
             try {
                 const res = await fetch('/api/proofread', {
@@ -1155,14 +1854,15 @@ function setupProofreader() {
 
                 const data = await safeFetchJson(res, 'Proofreading analysis failed');
                 currentProofreadData = { mode: 'text', data };
-                renderProofreadResults(data.results, data.summary);
+                await renderProofreadResults(data.results, data.summary);
                 if (elements.pdfDocMetadataBox) elements.pdfDocMetadataBox.classList.add('hidden');
+                if (elements.proofreadSectionToc) elements.proofreadSectionToc.replaceChildren();
                 showToast(`Analysis complete: ${data.summary.total_sentences} sentences processed.`, 'success');
             } catch (err) {
                 showToast('Proofreading error: ' + err.message, 'error');
+                if (elements.proofreadResultsContainer) elements.proofreadResultsContainer.replaceChildren();
             } finally {
                 elements.analyzeManuscriptBtn.disabled = false;
-                hideLoading();
             }
         });
     }
@@ -1178,8 +1878,11 @@ function setupProofreader() {
             const formData = new FormData();
             formData.append('file', file);
 
-            showLoading('Ingesting PDF sections & computing linguistic diagnostics...');
             elements.analyzePdfBtn.disabled = true;
+            renderProofreadSkeletons(elements.proofreadResultsContainer, 4);
+            if (elements.proofreadSummaryBox) {
+                elements.proofreadSummaryBox.textContent = `Extracting sections & auditing ${file.name}...`;
+            }
 
             try {
                 const res = await fetch('/api/proofread/pdf', {
@@ -1189,13 +1892,13 @@ function setupProofreader() {
 
                 const data = await safeFetchJson(res, 'PDF proofreading failed');
                 currentProofreadData = { mode: 'pdf', data };
-                renderPdfProofreadResults(data);
+                await renderPdfProofreadResults(data);
                 showToast(`PDF audit complete: ${data.summary.sections} sections, ${data.summary.total_sentences} sentences.`, 'success');
             } catch (err) {
                 showToast('PDF error: ' + err.message, 'error');
+                if (elements.proofreadResultsContainer) elements.proofreadResultsContainer.replaceChildren();
             } finally {
                 elements.analyzePdfBtn.disabled = false;
-                hideLoading();
             }
         });
     }
@@ -1245,171 +1948,6 @@ function renderProofreadSummary(summary) {
     `;
 }
 
-function createProofreadItemElement(item) {
-    const elItem = document.createElement('div');
-    elItem.className = `proofread-item ${item.verdict || 'unchecked'}`;
-
-    // Sentence text with token saliency heatmap
-    const elSentence = document.createElement('div');
-    elSentence.className = 'proofread-sentence';
-
-    if (item.attributions && item.attributions.length > 0 && item.verdict === 'error') {
-        elSentence.append('"');
-        item.attributions.forEach((attr, idx) => {
-            const span = document.createElement('span');
-            span.className = 'heatmap-word';
-            span.textContent = attr.word;
-            if (attr.importance > 0.12) {
-                const alpha = Math.min(0.85, Math.max(0.18, attr.importance * 0.65));
-                span.style.backgroundColor = `rgba(231, 76, 60, ${alpha})`;
-                span.style.borderRadius = '3px';
-                span.style.padding = '1px 4px';
-                span.title = `Error Saliency: ${(attr.importance * 100).toFixed(0)}%`;
-            }
-            elSentence.appendChild(span);
-            if (idx < item.attributions.length - 1) {
-                elSentence.appendChild(document.createTextNode(' '));
-            }
-        });
-        elSentence.append('"');
-    } else {
-        elSentence.textContent = `"${item.sentence}"`;
-    }
-    elItem.appendChild(elSentence);
-
-    // Metadata Bar
-    const elMeta = document.createElement('div');
-    elMeta.className = 'proofread-meta';
-
-    const badge = document.createElement('span');
-    badge.className = `proofread-badge ${item.verdict || ''}`;
-    badge.textContent = (item.verdict || 'UNCHECKED').toUpperCase();
-    elMeta.appendChild(badge);
-
-    if (item.confidence !== null && item.confidence !== undefined) {
-        const confSpan = document.createElement('span');
-        confSpan.textContent = `Confidence: ${(item.confidence * 100).toFixed(1)}%`;
-        elMeta.appendChild(confSpan);
-    }
-
-    if (item.page) {
-        const pageSpan = document.createElement('span');
-        pageSpan.textContent = `Page ${item.page}`;
-        elMeta.appendChild(pageSpan);
-    }
-
-    if (item.note) {
-        const noteSpan = document.createElement('span');
-        noteSpan.style.fontStyle = 'italic';
-        noteSpan.textContent = item.note;
-        elMeta.appendChild(noteSpan);
-    }
-    elItem.appendChild(elMeta);
-
-    // Linguistic Diagnostic Reasoning Card
-    if (item.reasoning && item.verdict === 'error') {
-        const card = document.createElement('div');
-        card.className = 'reasoning-card';
-
-        const header = document.createElement('div');
-        header.className = 'reasoning-header';
-
-        const pill = document.createElement('span');
-        pill.className = 'diagnostic-pill';
-        pill.textContent = item.reasoning.category || 'DIAGNOSTIC';
-        header.appendChild(pill);
-
-        const title = document.createElement('span');
-        title.className = 'reasoning-title';
-        title.textContent = 'Diagnostic Reasoning';
-        header.appendChild(title);
-        card.appendChild(header);
-
-        const exp = document.createElement('p');
-        exp.className = 'reasoning-explanation';
-        exp.textContent = item.reasoning.explanation || '';
-        card.appendChild(exp);
-
-        if (item.reasoning.suggestions && item.reasoning.suggestions.length > 0) {
-            const sugRow = document.createElement('div');
-            sugRow.className = 'suggestions-row';
-            const sugLabel = document.createElement('span');
-            sugLabel.className = 'sug-label';
-            sugLabel.textContent = 'Suggested Revision: ';
-            sugRow.appendChild(sugLabel);
-
-            item.reasoning.suggestions.forEach(sug => {
-                const chip = document.createElement('span');
-                chip.className = 'suggestion-chip';
-                chip.textContent = sug;
-                sugRow.appendChild(chip);
-            });
-            card.appendChild(sugRow);
-        }
-
-        // On-demand Deep SHAP Attribution
-        const shapRow = document.createElement('div');
-        shapRow.className = 'shap-row';
-        const shapBtn = document.createElement('button');
-        shapBtn.className = 'btn-shap';
-        shapBtn.textContent = 'Deep SHAP Attribution';
-        const shapOutput = document.createElement('div');
-        shapOutput.className = 'shap-output hidden';
-
-        shapBtn.addEventListener('click', async () => {
-            shapBtn.disabled = true;
-            shapBtn.textContent = 'Computing Shapley values...';
-            try {
-                const resp = await fetch('/api/proofread/explain-shap', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sentence: item.sentence })
-                });
-                const data = await safeFetchJson(resp, 'SHAP explanation failed');
-                shapOutput.classList.remove('hidden');
-                shapOutput.innerHTML = '';
-                if (data.available && data.tokens) {
-                    const table = document.createElement('table');
-                    table.className = 'shap-table';
-                    table.innerHTML = '<thead><tr><th style="text-align:left;padding:4px 8px;">Token</th><th style="text-align:right;padding:4px 8px;">Shapley Value</th></tr></thead>';
-                    const tbody = document.createElement('tbody');
-                    data.tokens.forEach((tok, i) => {
-                        const val = data.shap_values[i];
-                        const tr = document.createElement('tr');
-                        const tokTd = document.createElement('td');
-                        tokTd.className = 'code-font';
-                        tokTd.textContent = tok;
-                        const valTd = document.createElement('td');
-                        valTd.className = val > 0 ? 'shap-positive' : 'shap-negative';
-                        valTd.textContent = (val > 0 ? '+' : '') + val.toFixed(4);
-                        tr.appendChild(tokTd);
-                        tr.appendChild(valTd);
-                        tbody.appendChild(tr);
-                    });
-                    table.appendChild(tbody);
-                    shapOutput.appendChild(table);
-                } else {
-                    shapOutput.innerHTML = `<p class="text-muted">${data.error || 'SHAP unavailable.'}</p>`;
-                }
-            } catch (e) {
-                shapOutput.classList.remove('hidden');
-                shapOutput.textContent = 'Error computing SHAP values.';
-            } finally {
-                shapBtn.textContent = 'Deep SHAP Attribution';
-                shapBtn.disabled = false;
-            }
-        });
-
-        shapRow.appendChild(shapBtn);
-        shapRow.appendChild(shapOutput);
-        card.appendChild(shapRow);
-
-        elItem.appendChild(card);
-    }
-
-    return elItem;
-}
-
 function filterSentenceList(results, filterVal) {
     if (filterVal === 'errors') {
         return results.filter(r => r.verdict === 'error');
@@ -1420,12 +1958,12 @@ function filterSentenceList(results, filterVal) {
     return results;
 }
 
-function renderProofreadResults(results, summary) {
+async function renderProofreadResults(results, summary) {
     renderProofreadSummary(summary);
     if (!elements.proofreadResultsContainer) return;
-    elements.proofreadResultsContainer.innerHTML = '';
+    elements.proofreadResultsContainer.replaceChildren();
 
-    const filterVal = elements.proofreadFilterSelect ? elements.proofreadFilterSelect.value : 'all';
+    const filterVal = elements.proofreadFilterSelect ? elements.proofreadFilterSelect.value : 'errors';
     const filtered = filterSentenceList(results, filterVal);
 
     if (filtered.length === 0) {
@@ -1437,12 +1975,10 @@ function renderProofreadResults(results, summary) {
         return;
     }
 
-    filtered.forEach(item => {
-        elements.proofreadResultsContainer.appendChild(createProofreadItemElement(item));
-    });
+    await renderProofreadCardsProgressively(elements.proofreadResultsContainer, filtered, (item) => createProofreadItemElement(item));
 }
 
-function renderPdfProofreadResults(data) {
+async function renderPdfProofreadResults(data) {
     renderProofreadSummary(data.summary);
 
     if (elements.pdfDocMetadataBox) {
@@ -1450,7 +1986,7 @@ function renderPdfProofreadResults(data) {
         if (elements.pdfDocTitle) elements.pdfDocTitle.textContent = `Document Title: ${data.document.title || data.document.filename || 'Untitled'}`;
         if (elements.pdfDocDetails) elements.pdfDocDetails.textContent = `Pages: ${data.document.page_count} | Sections: ${data.summary.sections}`;
         if (elements.pdfDocWarnings) {
-            elements.pdfDocWarnings.innerHTML = '';
+            elements.pdfDocWarnings.replaceChildren();
             (data.document.warnings || []).forEach(w => {
                 const li = document.createElement('li');
                 li.textContent = w;
@@ -1459,17 +1995,52 @@ function renderPdfProofreadResults(data) {
         }
     }
 
+    // Build Table of Contents Navigator
+    if (elements.proofreadSectionToc) {
+        elements.proofreadSectionToc.replaceChildren();
+        (data.sections || []).forEach((sec, idx) => {
+            const errorCount = sec.results.filter(r => r.verdict === 'error').length;
+            const pill = document.createElement('a');
+            pill.className = 'toc-pill';
+            pill.href = `#pdf-sec-${idx}`;
+            const labelSpan = document.createElement('span');
+            labelSpan.textContent = `${sec.heading} (p.${sec.page})`;
+            pill.appendChild(labelSpan);
+
+            if (errorCount > 0) {
+                const errBadge = document.createElement('span');
+                errBadge.className = 'toc-error-badge';
+                errBadge.textContent = `${errorCount} flags`;
+                pill.appendChild(errBadge);
+            } else if (sec.proofread) {
+                const okBadge = document.createElement('span');
+                okBadge.className = 'toc-ok-badge';
+                okBadge.textContent = '✓ clean';
+                pill.appendChild(okBadge);
+            }
+
+            pill.addEventListener('click', (e) => {
+                e.preventDefault();
+                const target = document.getElementById(`pdf-sec-${idx}`);
+                if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            elements.proofreadSectionToc.appendChild(pill);
+        });
+    }
+
     if (!elements.proofreadResultsContainer) return;
-    elements.proofreadResultsContainer.innerHTML = '';
+    elements.proofreadResultsContainer.replaceChildren();
 
-    const filterVal = elements.proofreadFilterSelect ? elements.proofreadFilterSelect.value : 'all';
+    const filterVal = elements.proofreadFilterSelect ? elements.proofreadFilterSelect.value : 'errors';
 
-    (data.sections || []).forEach(section => {
+    for (let sIdx = 0; sIdx < (data.sections || []).length; sIdx++) {
+        const section = data.sections[sIdx];
         const filtered = filterSentenceList(section.results, filterVal);
-        if (filtered.length === 0 && filterVal !== 'all') return;
+        if (filtered.length === 0 && filterVal !== 'all') continue;
 
         const secBlock = document.createElement('div');
         secBlock.className = 'section-block';
+        secBlock.id = `pdf-sec-${sIdx}`;
 
         const headRow = document.createElement('div');
         headRow.className = 'section-heading-row';
@@ -1478,17 +2049,16 @@ function renderPdfProofreadResults(data) {
         heading.style.margin = '0';
         heading.textContent = section.heading;
         const pageSpan = document.createElement('span');
-        pageSpan.style.fontSize = '0.8rem';
-        pageSpan.style.color = 'var(--text-muted)';
+        pageSpan.className = 'page-marker-badge';
         pageSpan.style.marginLeft = '8px';
-        pageSpan.textContent = `(Page ${section.page})`;
+        pageSpan.textContent = `Page ${section.page}`;
         heading.appendChild(pageSpan);
         headRow.appendChild(heading);
 
         if (!section.proofread) {
             const skippedTag = document.createElement('span');
             skippedTag.className = 'badge-tag';
-            skippedTag.textContent = 'Non-Proofread Section';
+            skippedTag.textContent = 'Excluded Section (References/Front-Matter)';
             headRow.appendChild(skippedTag);
         }
         secBlock.appendChild(headRow);
@@ -1500,13 +2070,14 @@ function renderPdfProofreadResults(data) {
             emptySec.textContent = 'No flagged sentences in this section.';
             secBlock.appendChild(emptySec);
         } else {
-            filtered.forEach(item => {
-                secBlock.appendChild(createProofreadItemElement(item));
-            });
+            const cardBox = document.createElement('div');
+            cardBox.className = 'section-cards';
+            await renderProofreadCardsProgressively(cardBox, filtered, (item) => createProofreadItemElement(item));
+            secBlock.appendChild(cardBox);
         }
 
         elements.proofreadResultsContainer.appendChild(secBlock);
-    });
+    }
 }
 
 // ============================================

@@ -2,3 +2,4 @@
 __pycache__/
 .pytest_cache/
 saved_model/model.safetensors
+saved_correction_model/

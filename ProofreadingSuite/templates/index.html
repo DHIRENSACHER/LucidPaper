@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description"
-        content="LucidPaper: Decentralized academic research suite with federated DistilBERT proofreading and linguistic diagnostics.">
+        content="LucidPaper: Decentralized academic research suite with federated DistilBERT proofreading, Latin/Greek linguistic diagnostics, and closed-loop paper grounding.">
     <title>LucidPaper — Federated Proofreading Suite</title>
 
-    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <!-- Google Fonts: Inter, JetBrains Mono, & Newsreader (Academic Serif) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
 
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
@@ -23,12 +23,13 @@
         <div class="container top-status-bar__inner">
             <div class="status-indicator" id="modelStatusBadge">
                 <span class="status-dot status-dot--active"></span>
-                <span id="modelStatusText">Federated DistilBERT Ready</span>
+                <span id="modelStatusText">Checking Federated Model...</span>
             </div>
             <div class="top-status-bar__actions">
                 <span class="badge-tag">Zero Cloud Data Leakage</span>
+                <span class="badge-tag">Hardware Accelerated</span>
                 <a href="http://localhost:5020" class="btn btn--subtle btn--sm" style="text-decoration:none;">
-                    ← Open Journal Recommender (Port 5020)
+                    ← Open Unified Suite (Port 5020)
                 </a>
             </div>
         </div>
@@ -40,273 +41,92 @@
             <img src="{{ url_for('static', filename='logo.png') }}" alt="LucidPaper Logo" class="header__logo-img">
             <h1>LucidPaper</h1>
         </div>
-        <p class="header__subtitle">Hardware-accelerated, privacy-preserving academic proofreading backed by federated natural language processing.</p>
+        <p class="header__subtitle">Hardware-accelerated, privacy-preserving academic proofreading backed by federated DistilBERT and linguistic diagnostics.</p>
     </header>
 
     <main class="container">
         <div class="dashboard">
+            <!-- Left Column: Manuscript Input & PDF Ingestion -->
             <section class="card input-card">
                 <div class="card__header">
                     <div class="card__title-group">
                         <span class="step-num">1</span>
                         <h2>Manuscript / Abstract Input</h2>
                     </div>
+                    <div class="sample-actions">
+                        <button type="button" class="btn btn--subtle btn--xs" id="sampleBtn">
+                            Load Sample Abstract
+                        </button>
+                    </div>
                 </div>
 
                 <div class="form-group mt-md">
-                    <label for="manuscriptText" class="form-label">Manuscript Text</label>
-                    <textarea id="manuscriptText" class="form-textarea" rows="8" placeholder="Paste your academic abstract or manuscript draft here..."></textarea>
+                    <div class="label-with-counter">
+                        <label for="manuscriptText" class="form-label">Manuscript Text</label>
+                        <span class="char-counter" id="manuscriptCounter">0 words | 0 characters</span>
+                    </div>
+                    <textarea id="manuscriptText" class="form-textarea" rows="8"
+                        placeholder="Paste your academic abstract, methodology, or draft sentences here for instant grammatical audit and contextual rewriting..."></textarea>
                 </div>
 
-                <button id="analyzeBtn" class="btn btn--primary btn--full mt-md">Analyze Manuscript</button>
+                <button id="analyzeBtn" class="btn btn--primary btn--full mt-md">Analyze Manuscript Text</button>
 
-                <div class="form-divider"><span>OR UPLOAD A DIGITAL PDF</span></div>
+                <div class="form-divider"><span>OR UPLOAD DIGITAL PDF</span></div>
 
-                <div class="pdf-upload-box">
+                <div class="pdf-upload-box" id="pdfDropzone">
                     <input type="file" id="pdfFile" accept="application/pdf,.pdf" class="pdf-file-input">
-                    <p class="text-muted mt-xs" style="font-size: 0.8rem;">
-                        Digital PDFs (Word / LaTeX), up to 20 MB. References, headers, captions and equations are automatically skipped.
+                    <p class="text-muted mt-xs" style="font-size: 0.82rem;">
+                        <strong>Drag & drop PDF here</strong> or click to browse (up to 20 MB). References, equations, and front matter are automatically parsed and structured.
                     </p>
-                    <button id="analyzePdfBtn" class="btn btn--secondary btn--full mt-sm">Analyze PDF Manuscript</button>
+                    <div id="pdfFileInfo" class="badge-tag mt-xs" style="display: none;"></div>
+                    <button id="analyzePdfBtn" class="btn btn--secondary btn--full mt-sm">Upload & Audit PDF</button>
                 </div>
             </section>
 
+            <!-- Right Column: Audit Stream & Linguistic Diagnostics -->
             <section class="card results-card">
                 <div class="card__header">
                     <div class="card__title-group">
                         <span class="step-num">2</span>
                         <h2>Linguistic Audit Results</h2>
                     </div>
+                    <!-- View & Filter Controls -->
+                    <div class="results-controls" style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
+                        <select id="filterSelect" class="form-select form-select--sm" style="width: auto; padding: 0.2rem 0.5rem; font-size: 0.76rem;">
+                            <option value="errors" selected>Flagged Errors Only</option>
+                            <option value="all">Show All Sentences</option>
+                            <option value="acceptable">Acceptable Only</option>
+                        </select>
+                        <button type="button" class="btn btn--subtle btn--xs" id="fontToggleBtn" title="Toggle between modern sans and publication serif typography">
+                            Font: Modern Sans
+                        </button>
+                    </div>
                 </div>
 
-                <div id="summary" class="summary-plaque mt-md">Awaiting manuscript text or PDF upload...</div>
+                <!-- Export Bar -->
+                <div class="audit-export-bar mt-xs">
+                    <span class="text-muted" style="font-size: 0.74rem; margin-right: auto;">Export Manuscript:</span>
+                    <button type="button" class="btn btn--subtle btn--xs" id="exportMdBtn">📄 Markdown Diff</button>
+                    <button type="button" class="btn btn--subtle btn--xs" id="exportCleanBtn">✨ Clean Manuscript</button>
+                </div>
+
+                <!-- Sticky Table of Contents for Multi-Section PDF Audits -->
+                <nav id="sectionToc" class="section-toc-bar" aria-label="Section Navigation"></nav>
+
+                <!-- Summary Plaque -->
+                <div id="summary" class="summary-plaque mt-xs">Awaiting manuscript text or PDF upload...</div>
                 <ul id="warnings" class="pdf-warnings-list mt-xs"></ul>
-                <div id="resultsList" class="proofread-results-list mt-md"></div>
+
+                <!-- Progressive Card Stream -->
+                <div id="resultsList" class="proofread-results-list mt-md">
+                    <div class="empty-state">
+                        <p>Submit manuscript text or a PDF manuscript on the left to inspect grammar verdicts, word heatmaps, classical Latin/Greek rules, and context-grounded replacements.</p>
+                    </div>
+                </div>
             </section>
         </div>
     </main>
 
-    <script>
-        const summaryDiv = document.getElementById('summary');
-        const warningsList = document.getElementById('warnings');
-        const resultsList = document.getElementById('resultsList');
-
-        // Builds an element with text content only - user text is never parsed as HTML.
-        function el(tag, className, text) {
-            const node = document.createElement(tag);
-            if (className) node.className = className;
-            if (text !== undefined && text !== null) node.textContent = text;
-            return node;
-        }
-
-        function resetResults(message) {
-            summaryDiv.textContent = message;
-            warningsList.replaceChildren();
-            resultsList.replaceChildren();
-        }
-
-        function renderSummary(parts) {
-            summaryDiv.replaceChildren();
-            parts.forEach(([label, value], i) => {
-                if (i > 0) summaryDiv.append(' | ');
-                summaryDiv.append(el('strong', null, `${label}:`), ` ${value}`);
-            });
-        }
-
-        function renderItem(item) {
-            const li = el('div', `proofread-item ${item.verdict}`);
-            
-            // Sentence text or Word-Level Heatmap
-            const sentenceDiv = el('div', 'proofread-sentence');
-            if (item.attributions && item.attributions.length > 0 && item.verdict === 'error') {
-                sentenceDiv.append('"');
-                item.attributions.forEach((attr, idx) => {
-                    const span = el('span', 'heatmap-word', attr.word);
-                    if (attr.importance > 0.12) {
-                        const alpha = Math.min(0.85, Math.max(0.18, attr.importance * 0.65));
-                        span.style.backgroundColor = `rgba(231, 76, 60, ${alpha})`;
-                        span.style.borderRadius = '3px';
-                        span.style.padding = '1px 4px';
-                        span.title = `Error Contribution: ${(attr.importance * 100).toFixed(0)}%`;
-                    }
-                    sentenceDiv.append(span);
-                    if (idx < item.attributions.length - 1) {
-                        sentenceDiv.append(' ');
-                    }
-                });
-                sentenceDiv.append('"');
-            } else {
-                sentenceDiv.textContent = `"${item.sentence}"`;
-            }
-            li.append(sentenceDiv);
-
-            // Metadata row
-            const meta = el('div', 'proofread-meta');
-            meta.append(el('span', `proofread-badge ${item.verdict}`, item.verdict.toUpperCase()));
-            if (item.confidence !== null && item.confidence !== undefined) {
-                meta.append(el('span', 'confidence', `Confidence: ${(item.confidence * 100).toFixed(1)}%`));
-            }
-            if (item.page) meta.append(el('span', 'page', `Page ${item.page}`));
-            if (item.note) meta.append(el('span', 'note', item.note));
-            li.append(meta);
-
-            // Reasoning & Diagnostic Card
-            if (item.reasoning && item.verdict === 'error') {
-                const card = el('div', 'reasoning-card');
-                const header = el('div', 'reasoning-header');
-                header.append(el('span', 'diagnostic-pill', item.reasoning.category));
-                header.append(el('span', 'reasoning-title', 'Diagnostic Reasoning'));
-                card.append(header);
-
-                const exp = el('p', 'reasoning-explanation', item.reasoning.explanation);
-                card.append(exp);
-
-                if (item.reasoning.suggestions && item.reasoning.suggestions.length > 0) {
-                    const sugRow = el('div', 'suggestions-row');
-                    sugRow.append(el('span', 'sug-label', 'Suggested Revision: '));
-                    item.reasoning.suggestions.forEach(sug => {
-                        sugRow.append(el('span', 'suggestion-chip', sug));
-                    });
-                    card.append(sugRow);
-                }
-
-                // On-demand Deep SHAP attribution button
-                const shapRow = el('div', 'shap-row');
-                const shapBtn = el('button', 'btn-shap', 'Deep SHAP Attribution');
-                const shapOutput = el('div', 'shap-output hidden');
-                shapBtn.addEventListener('click', async () => {
-                    shapBtn.disabled = true;
-                    shapBtn.textContent = 'Computing Shapley values...';
-                    try {
-                        const resp = await fetch('/api/proofread/explain-shap', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ sentence: item.sentence })
-                        });
-                        const data = await resp.json();
-                        shapOutput.classList.remove('hidden');
-                        shapOutput.replaceChildren();
-                        if (data.available && data.tokens) {
-                            const table = el('table', 'shap-table');
-                            const thead = el('thead');
-                            thead.innerHTML = '<tr><th style="text-align:left;padding:4px 8px;">Token</th><th style="text-align:right;padding:4px 8px;">Shapley Value (Error Impact)</th></tr>';
-                            table.append(thead);
-                            const tbody = el('tbody');
-                            data.tokens.forEach((tok, i) => {
-                                const val = data.shap_values[i];
-                                const tr = el('tr');
-                                tr.append(el('td', 'code-font', tok));
-                                const valTd = el('td', val > 0 ? 'shap-positive' : 'shap-negative', (val > 0 ? '+' : '') + val.toFixed(4));
-                                tr.append(valTd);
-                                tbody.append(tr);
-                            });
-                            table.append(tbody);
-                            shapOutput.append(table);
-                        } else {
-                            shapOutput.append(el('p', 'hint', data.error || 'SHAP unavailable.'));
-                        }
-                    } catch (e) {
-                        shapOutput.classList.remove('hidden');
-                        shapOutput.textContent = 'Error computing SHAP values.';
-                    } finally {
-                        shapBtn.textContent = 'Deep SHAP Attribution';
-                        shapBtn.disabled = false;
-                    }
-                });
-                shapRow.append(shapBtn);
-                shapRow.append(shapOutput);
-                card.append(shapRow);
-
-                li.append(card);
-            }
-
-            return li;
-        }
-
-        async function postAndRender(request, render) {
-            try {
-                const response = await fetch(request.url, request.options);
-                let data = null;
-                const contentType = response.headers.get('content-type') || '';
-                if (contentType.includes('application/json')) {
-                    data = await response.json().catch(() => null);
-                }
-                if (!response.ok) {
-                    summaryDiv.textContent = (data && data.error) ? data.error : `Request failed (${response.status}: ${response.statusText})`;
-                    return;
-                }
-                if (!data) {
-                    data = await response.json();
-                }
-                if (data.error) {
-                    summaryDiv.textContent = data.error;
-                    return;
-                }
-                render(data);
-            } catch (err) {
-                summaryDiv.textContent = "Error connecting to backend: " + err.message;
-            }
-        }
-
-        document.getElementById('analyzeBtn').addEventListener('click', () => {
-            const text = document.getElementById('manuscriptText').value;
-            resetResults("Analyzing via federated model...");
-            postAndRender({
-                url: '/api/proofread',
-                options: {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text })
-                }
-            }, data => {
-                renderSummary([
-                    ['Total Sentences', data.summary.total_sentences],
-                    ['Flagged', data.summary.flagged_sentences]
-                ]);
-                const ul = el('ul', 'results-list');
-                data.results.forEach(item => ul.append(renderItem(item)));
-                resultsList.append(ul);
-            });
-        });
-
-        document.getElementById('analyzePdfBtn').addEventListener('click', () => {
-            const file = document.getElementById('pdfFile').files[0];
-            if (!file) {
-                resetResults("Please choose a PDF file first.");
-                return;
-            }
-            resetResults(`Extracting and analyzing ${file.name}...`);
-            const form = new FormData();
-            form.append('file', file);
-            postAndRender({ url: '/api/proofread/pdf', options: { method: 'POST', body: form } }, data => {
-                const doc = data.document;
-                renderSummary([
-                    ['Document', doc.title || doc.filename],
-                    ['Pages', doc.page_count],
-                    ['Sections', data.summary.sections],
-                    ['Sentences', data.summary.total_sentences],
-                    ['Flagged', data.summary.flagged_sentences]
-                ]);
-                if (!data.summary.model_available) {
-                    warningsList.append(el('li', null, 'Proofreading model unavailable - showing extracted text only.'));
-                }
-                doc.warnings.forEach(w => warningsList.append(el('li', null, w)));
-
-                data.sections.forEach(section => {
-                    const block = el('div', 'section-block');
-                    const heading = el(section.level > 1 ? 'h4' : 'h3', 'section-heading', section.heading);
-                    heading.append(el('span', 'section-page', ` p. ${section.page}`));
-                    block.append(heading);
-                    if (!section.proofread) {
-                        block.append(el('p', 'hint', 'Not proofread (metadata section).'));
-                    }
-                    const ul = el('ul', 'results-list');
-                    section.results.forEach(item => ul.append(renderItem(item)));
-                    block.append(ul);
-                    resultsList.append(block);
-                });
-            });
-        });
-    </script>
+    <script src="{{ url_for('static', filename='proofreader.js') }}"></script>
 </body>
 </html>

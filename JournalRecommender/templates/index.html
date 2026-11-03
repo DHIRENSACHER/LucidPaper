@@ -8,10 +8,10 @@
         content="LucidPaper: Decentralized academic research suite with offline-first semantic journal matching, ICML manuscript evaluation, and hybrid concept intelligence.">
     <title>LucidPaper — Academic Research & Journal Suite</title>
 
-    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <!-- Google Fonts: Inter, JetBrains Mono, & Newsreader (Academic Serif) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
 
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
@@ -788,14 +788,29 @@
                             <span class="step-num">2</span>
                             <h3>Audit Results & Linguistic Diagnostics</h3>
                         </div>
-                        <div id="proofreadStatusBadge" class="status-indicator">
-                            <span class="status-dot status-dot--active"></span>
-                            <span id="proofreadModelStatusText">Model Ready</span>
+                        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                            <div id="proofreadStatusBadge" class="status-indicator">
+                                <span class="status-dot status-dot--active"></span>
+                                <span id="proofreadModelStatusText">Model Ready</span>
+                            </div>
+                            <button type="button" class="btn btn--subtle btn--xs" id="proofreadFontToggleBtn" title="Toggle between modern sans and publication serif typography">
+                                Font: Modern Sans
+                            </button>
                         </div>
                     </div>
 
+                    <!-- Export Bar -->
+                    <div class="audit-export-bar mt-xs">
+                        <span class="text-muted" style="font-size: 0.74rem; margin-right: auto;">Export Manuscript:</span>
+                        <button type="button" class="btn btn--subtle btn--xs" id="proofreadExportMdBtn">📄 Markdown Diff</button>
+                        <button type="button" class="btn btn--subtle btn--xs" id="proofreadExportCleanBtn">✨ Clean Manuscript</button>
+                    </div>
+
+                    <!-- Sticky Table of Contents for Multi-Section PDF Audits -->
+                    <nav id="proofreadSectionToc" class="section-toc-bar" aria-label="Section Navigation"></nav>
+
                     <!-- Summary Plaque -->
-                    <div id="proofreadSummaryBox" class="summary-plaque mt-md">
+                    <div id="proofreadSummaryBox" class="summary-plaque mt-xs">
                         Awaiting manuscript text or PDF upload...
                     </div>
 
