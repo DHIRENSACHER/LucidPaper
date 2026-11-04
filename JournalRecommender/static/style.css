@@ -2456,6 +2456,253 @@ kbd {
     color: #27ae60;
 }
 
+/* ============================================
+   ACADEMIC PDF SCANNER & LOADING ANIMATION
+   ============================================ */
+.pdf-loading-card {
+    background: linear-gradient(180deg, #ffffff 0%, #f9fbfd 100%);
+    border: 1px solid rgba(41, 58, 79, 0.15);
+    border-radius: var(--radius-md);
+    padding: 2.2rem 1.8rem;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 8px 24px -4px rgba(41, 58, 79, 0.08);
+    margin-top: 1rem;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+    animation: fadeIn 0.3s ease;
+}
+
+/* Background animated gradient shimmer bar */
+.pdf-loading-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 200%;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--accent-orange), #27ae60, transparent);
+    animation: shimmerBar 2s linear infinite;
+}
+
+@keyframes shimmerBar {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(50%); }
+}
+
+/* Document Radar Scanning Graphic */
+.pdf-scanner-stage {
+    position: relative;
+    width: 140px;
+    height: 172px;
+    margin: 0 auto 1.4rem;
+    background: #ffffff;
+    border: 2px solid rgba(41, 58, 79, 0.16);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(41, 58, 79, 0.08), inset 0 1px 0 #ffffff;
+    padding: 14px 12px;
+    overflow: hidden;
+}
+
+/* Corner fold effect */
+.pdf-scanner-stage::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 22px;
+    height: 22px;
+    background: linear-gradient(135deg, #eef3f7 50%, rgba(41, 58, 79, 0.15) 51%, #dfe6ed 100%);
+    border-bottom-left-radius: 4px;
+    box-shadow: -1px 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Simulated text lines on the paper */
+.scanner-line {
+    height: 6px;
+    background: rgba(41, 58, 79, 0.1);
+    border-radius: 3px;
+    margin-bottom: 8px;
+}
+.scanner-line--title {
+    width: 70%;
+    height: 8px;
+    background: rgba(41, 58, 79, 0.22);
+    margin-bottom: 12px;
+}
+.scanner-line--short { width: 50%; }
+.scanner-line--med { width: 75%; }
+.scanner-line--accent {
+    background: rgba(244, 162, 97, 0.45);
+}
+
+/* The Luminous Laser Scanner Beam */
+.scanner-beam {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #F4A261, #e76f51, #F4A261, transparent);
+    box-shadow: 0 0 12px 2px rgba(244, 162, 97, 0.7), 0 0 4px 1px rgba(231, 111, 81, 0.9);
+    animation: scanLaser 2.2s ease-in-out infinite alternate;
+}
+
+@keyframes scanLaser {
+    0% {
+        top: 8px;
+        opacity: 0.8;
+    }
+    50% {
+        opacity: 1;
+    }
+    100% {
+        top: 154px;
+        opacity: 0.8;
+    }
+}
+
+/* Radial radar pulse in background */
+.scanner-pulse-ring {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 60px;
+    height: 60px;
+    margin-left: -30px;
+    margin-top: -30px;
+    border-radius: 50%;
+    border: 2px solid rgba(244, 162, 97, 0.35);
+    animation: radarPulse 2s ease-out infinite;
+    pointer-events: none;
+}
+
+@keyframes radarPulse {
+    0% {
+        transform: scale(0.6);
+        opacity: 0.8;
+    }
+    100% {
+        transform: scale(2.2);
+        opacity: 0;
+    }
+}
+
+/* Progress Text & Stage Stepper */
+.pdf-loading-title {
+    font-size: 1.18rem;
+    font-weight: 700;
+    color: var(--deep-slate);
+    margin-bottom: 0.35rem;
+}
+
+.pdf-loading-subtitle {
+    font-size: 0.86rem;
+    color: var(--text-secondary);
+    margin-bottom: 1.25rem;
+}
+
+/* Progress bar container */
+.pdf-progress-track {
+    width: 100%;
+    max-width: 460px;
+    height: 8px;
+    background: rgba(41, 58, 79, 0.08);
+    border-radius: 10px;
+    margin: 0 auto 1.3rem;
+    overflow: hidden;
+    box-shadow: inset 0 1px 2px rgba(41, 58, 79, 0.12);
+}
+
+.pdf-progress-fill {
+    height: 100%;
+    width: 12%;
+    background: linear-gradient(90deg, #F4A261 0%, #2ecc71 100%);
+    border-radius: 10px;
+    transition: width 0.35s ease-out;
+    box-shadow: 0 0 8px rgba(46, 204, 113, 0.4);
+}
+
+/* Pipeline Stages Stepper */
+.pdf-stages-list {
+    display: flex;
+    justify-content: center;
+    gap: 0.75rem;
+    max-width: 620px;
+    margin: 0 auto 1.3rem;
+    flex-wrap: wrap;
+}
+
+.pdf-stage-item {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.77rem;
+    font-weight: 600;
+    padding: 0.35rem 0.65rem;
+    border-radius: 6px;
+    background: rgba(41, 58, 79, 0.04);
+    color: var(--text-muted);
+    border: 1px solid rgba(41, 58, 79, 0.08);
+    transition: all 0.25s ease;
+}
+
+.pdf-stage-item--active {
+    background: #fff8f2;
+    color: #e76f51;
+    border-color: #f4a261;
+    box-shadow: 0 2px 6px rgba(244, 162, 97, 0.15);
+}
+
+.pdf-stage-item--done {
+    background: #f0fdf4;
+    color: #16a34a;
+    border-color: #86efac;
+}
+
+.pdf-stage-item .stage-icon {
+    font-size: 0.85rem;
+}
+
+.pdf-stage-spinner {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border: 2px solid rgba(231, 111, 81, 0.3);
+    border-top-color: #e76f51;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+}
+
+/* Telemetry & Privacy Footnote */
+.pdf-loading-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+}
+
+.pdf-timer-pill {
+    background: rgba(41, 58, 79, 0.06);
+    padding: 0.2rem 0.55rem;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 600;
+    color: var(--deep-slate);
+}
+
+.dropzone-scanning {
+    border-color: var(--accent-orange) !important;
+    background: rgba(244, 162, 97, 0.05) !important;
+    animation: dropzoneGlow 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes dropzoneGlow {
+    from { box-shadow: 0 0 0 1px rgba(244, 162, 97, 0.2); }
+    to { box-shadow: 0 0 14px 2px rgba(244, 162, 97, 0.35); }
+}
+
 
 /* ==============================================================================
    HIGH-PERFORMANCE & SKEUOMORPHIC ENHANCEMENTS FOR PROOFREADING WORKSTATION

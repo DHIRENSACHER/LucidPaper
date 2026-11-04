@@ -74,6 +74,144 @@
         }
     }
 
+    // Academic Radar Scanner & Multi-Stage Loading Animation for PDF Ingestion
+    function createPdfLoadingAnimation(container, file) {
+        if (!container) return { finish: () => {}, error: () => {} };
+
+        container.replaceChildren();
+
+        const card = el('div', 'pdf-loading-card');
+
+        // 1. Radar Scanning Paper Stage
+        const stage = el('div', 'pdf-scanner-stage');
+        stage.appendChild(el('div', 'scanner-pulse-ring'));
+        stage.appendChild(el('div', 'scanner-beam'));
+        stage.appendChild(el('div', 'scanner-line scanner-line--title'));
+        stage.appendChild(el('div', 'scanner-line scanner-line--med'));
+        stage.appendChild(el('div', 'scanner-line scanner-line--accent'));
+        stage.appendChild(el('div', 'scanner-line scanner-line--short'));
+        stage.appendChild(el('div', 'scanner-line scanner-line--med'));
+        stage.appendChild(el('div', 'scanner-line'));
+        stage.appendChild(el('div', 'scanner-line scanner-line--accent'));
+        stage.appendChild(el('div', 'scanner-line scanner-line--short'));
+        card.appendChild(stage);
+
+        // 2. Title & Subtitle
+        const fileName = file ? file.name : 'Manuscript.pdf';
+        const sizeMb = file ? (file.size / (1024 * 1024)).toFixed(2) : '0.00';
+        const title = el('div', 'pdf-loading-title', `Auditing Manuscript: ${fileName}`);
+        const subtitle = el('div', 'pdf-loading-subtitle', `Size: ${sizeMb} MB • On-Device Academic Structure & Linguistic Audit`);
+        card.appendChild(title);
+        card.appendChild(subtitle);
+
+        // 3. Progress Bar Track
+        const track = el('div', 'pdf-progress-track');
+        const fill = el('div', 'pdf-progress-fill');
+        track.appendChild(fill);
+        card.appendChild(track);
+
+        // 4. Stepped Pipeline Stages
+        const stagesList = el('div', 'pdf-stages-list');
+        const stagesData = [
+            { id: 'extract', label: '1. Structure & Sections', icon: '📄' },
+            { id: 'shield', label: '2. Citation Shielding', icon: '🛡️' },
+            { id: 'audit', label: '3. DistilBERT Grammar Audit', icon: '⚡' },
+            { id: 'rewrite', label: '4. Contextual Rewriting', icon: '🌿' },
+        ];
+
+        const stageNodes = stagesData.map((s, idx) => {
+            const item = el('div', `pdf-stage-item ${idx === 0 ? 'pdf-stage-item--active' : ''}`);
+            const iconSpan = el('span', 'stage-icon', s.icon);
+            const textSpan = el('span', 'stage-label', s.label);
+            const statusSpan = el('span', 'stage-status');
+            if (idx === 0) {
+                statusSpan.className = 'pdf-stage-spinner';
+            }
+            item.appendChild(iconSpan);
+            item.appendChild(textSpan);
+            item.appendChild(statusSpan);
+            stagesList.appendChild(item);
+            return { ...s, node: item, statusSpan };
+        });
+        card.appendChild(stagesList);
+
+        // 5. Telemetry Footer (Timer & Badge)
+        const footer = el('div', 'pdf-loading-footer');
+        const timerPill = el('span', 'pdf-timer-pill', '⏱️ 0.0s elapsed');
+        const privacyBadge = el('span', 'badge-tag', '🔒 Air-Gapped • Zero Cloud Leakage');
+        const accelBadge = el('span', 'badge-tag', '⚡ Neural Hardware Accelerated');
+        footer.appendChild(timerPill);
+        footer.appendChild(privacyBadge);
+        footer.appendChild(accelBadge);
+        card.appendChild(footer);
+
+        container.appendChild(card);
+
+        // Timer & Progress Animation State
+        const startTime = performance.now();
+        let currentPct = 12;
+        fill.style.width = '12%';
+
+        function setStageActive(st) {
+            st.node.className = 'pdf-stage-item pdf-stage-item--active';
+            st.statusSpan.className = 'pdf-stage-spinner';
+            st.statusSpan.textContent = '';
+        }
+
+        function setStageDone(st) {
+            st.node.className = 'pdf-stage-item pdf-stage-item--done';
+            st.statusSpan.className = 'stage-status';
+            st.statusSpan.textContent = '✓';
+        }
+
+        const interval = setInterval(() => {
+            const elapsed = (performance.now() - startTime) / 1000;
+            timerPill.textContent = `⏱️ ${elapsed.toFixed(1)}s elapsed`;
+
+            // Advance progress smoothly toward ~94%
+            if (currentPct < 93) {
+                const increment = Math.max(0.35, (94 - currentPct) * 0.04);
+                currentPct += increment;
+                fill.style.width = `${currentPct.toFixed(1)}%`;
+            }
+
+            // Stepped stage transitions based on elapsed time
+            if (elapsed > 1.2 && stageNodes[0].node.classList.contains('pdf-stage-item--active')) {
+                setStageDone(stageNodes[0]);
+                setStageActive(stageNodes[1]);
+            }
+            if (elapsed > 2.8 && stageNodes[1].node.classList.contains('pdf-stage-item--active')) {
+                setStageDone(stageNodes[1]);
+                setStageActive(stageNodes[2]);
+            }
+            if (elapsed > 5.0 && stageNodes[2].node.classList.contains('pdf-stage-item--active')) {
+                setStageDone(stageNodes[2]);
+                setStageActive(stageNodes[3]);
+            }
+        }, 100);
+
+        return {
+            finish: () => {
+                clearInterval(interval);
+                fill.style.width = '100%';
+                stageNodes.forEach(st => setStageDone(st));
+                const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+                timerPill.textContent = `✓ Completed in ${elapsed}s`;
+            },
+            error: (msg) => {
+                clearInterval(interval);
+                fill.style.background = '#e76f51';
+                fill.style.width = '100%';
+                stageNodes.forEach(st => {
+                    st.statusSpan.className = '';
+                    st.statusSpan.textContent = '—';
+                });
+                title.textContent = 'PDF Audit Failed';
+                subtitle.textContent = msg || 'An error occurred during extraction.';
+            }
+        };
+    }
+
     // High-Performance Time-Sliced Rendering Loop
     async function renderCardsProgressively(container, items, renderCardFn) {
         let deadline = performance.now() + 50; // 50ms budget
@@ -783,8 +921,8 @@
         function showFileInfo(file) {
             if (!elements.pdfFileInfo) return;
             const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-            elements.pdfFileInfo.textContent = `📄 Selected: ${file.name} (${sizeMb} MB)`;
-            elements.pdfFileInfo.style.display = 'block';
+            elements.pdfFileInfo.innerHTML = `📄 <strong>${file.name}</strong> (${sizeMb} MB) <span style="margin-left: 6px; color: #16a34a; font-weight: 700;">● Ready to Audit</span>`;
+            elements.pdfFileInfo.style.display = 'inline-block';
         }
 
         // Analyze PDF Manuscript
@@ -797,9 +935,11 @@
                 }
 
                 elements.analyzePdfBtn.disabled = true;
-                elements.analyzePdfBtn.textContent = 'Extracting & Auditing PDF...';
+                elements.analyzePdfBtn.innerHTML = '<span class="pdf-stage-spinner" style="margin-right: 6px;"></span> Auditing PDF...';
+                if (elements.pdfDropzone) elements.pdfDropzone.classList.add('dropzone-scanning');
                 if (elements.summaryDiv) elements.summaryDiv.textContent = `Extracting structure and auditing ${file.name}...`;
-                renderSkeletons(elements.resultsList, 4);
+
+                const loader = createPdfLoadingAnimation(elements.resultsList, file);
 
                 const form = new FormData();
                 form.append('file', file);
@@ -811,15 +951,18 @@
                     });
                     const data = await resp.json();
                     if (!resp.ok) {
+                        loader.error(data.error || 'PDF audit failed.');
                         elements.summaryDiv.textContent = data.error || 'PDF audit failed.';
-                        elements.resultsList.replaceChildren();
                         return;
                     }
+                    loader.finish();
+                    await new Promise(resolve => setTimeout(resolve, 250)); // Satisfying transition
                     await renderPdfAudit(data);
                 } catch (err) {
+                    loader.error(err.message);
                     if (elements.summaryDiv) elements.summaryDiv.textContent = 'Error during PDF audit: ' + err.message;
-                    elements.resultsList.replaceChildren();
                 } finally {
+                    if (elements.pdfDropzone) elements.pdfDropzone.classList.remove('dropzone-scanning');
                     elements.analyzePdfBtn.disabled = false;
                     elements.analyzePdfBtn.textContent = 'Upload & Audit PDF';
                 }

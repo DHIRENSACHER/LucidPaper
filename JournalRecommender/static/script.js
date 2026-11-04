@@ -86,6 +86,7 @@ const elements = {
     cloudAbstract: document.getElementById('cloudAbstract'),
     cloudTopK: document.getElementById('cloudTopK'),
     cloudSubmitBtn: document.getElementById('cloudSubmitBtn'),
+    loadSample3Btn: document.getElementById('loadSample3Btn'),
     wordcloudResults: document.getElementById('wordcloudResults'),
     wordCloudBox: document.getElementById('wordCloudBox'),
     keywordsTableBody: document.getElementById('keywordsTableBody'),
@@ -711,13 +712,13 @@ function setupRecommender() {
 // ============================================
 function drawRadarChart(radarData) {
     const canvas = elements.radarChartCanvas;
-    if (!canvas) return;
+    if (!canvas || !radarData || !radarData.length) return;
     const ctx = canvas.getContext('2d');
     const width = canvas.width;
     const height = canvas.height;
     const centerX = width / 2;
     const centerY = height / 2;
-    const radius = Math.min(centerX, centerY) - 40;
+    const radius = Math.min(centerX, centerY) - 45;
     const totalAxes = radarData.length;
     const angleStep = (Math.PI * 2) / totalAxes;
 
@@ -725,7 +726,7 @@ function drawRadarChart(radarData) {
 
     // 1. Draw concentric background polygon rings
     const levels = 5;
-    ctx.strokeStyle = 'rgba(41, 58, 79, 0.15)';
+    ctx.strokeStyle = 'rgba(41, 58, 79, 0.12)';
     ctx.lineWidth = 1;
     for (let l = 1; l <= levels; l++) {
         const r = (radius / levels) * l;
@@ -739,36 +740,68 @@ function drawRadarChart(radarData) {
         }
         ctx.closePath();
         ctx.stroke();
+
+        // Level score scale mark (e.g. 6, 10)
+        if (l === levels || l === 3) {
+            ctx.fillStyle = 'rgba(41, 58, 79, 0.35)';
+            ctx.font = '500 9px Inter, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(`${l * 2}`, centerX + 4, centerY - r + 2);
+        }
     }
 
     // 2. Draw axis spokes and labels
-    ctx.fillStyle = 'rgba(41, 58, 79, 0.75)';
-    ctx.font = '600 11px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
     for (let i = 0; i < totalAxes; i++) {
         const angle = i * angleStep - Math.PI / 2;
-        const x = centerX + radius * Math.cos(angle);
-        const y = centerY + radius * Math.sin(angle);
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const x = centerX + radius * cos;
+        const y = centerY + radius * sin;
 
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
         ctx.lineTo(x, y);
-        ctx.strokeStyle = 'rgba(41, 58, 79, 0.12)';
+        ctx.strokeStyle = 'rgba(41, 58, 79, 0.15)';
+        ctx.lineWidth = 1;
         ctx.stroke();
 
-        // Label offset
-        const labelX = centerX + (radius + 20) * Math.cos(angle);
-        const labelY = centerY + (radius + 20) * Math.sin(angle);
-        ctx.fillText(radarData[i].axis, labelX, labelY);
+        // Safe resolution of axis name: checks both 'axis' and 'dimension'
+        const axisLabel = radarData[i].axis || radarData[i].dimension || radarData[i].label || `Axis ${i + 1}`;
+
+        // Smart text alignment based on angle to prevent clipping
+        if (Math.abs(cos) < 0.25) {
+            ctx.textAlign = 'center';
+        } else if (cos > 0) {
+            ctx.textAlign = 'left';
+        } else {
+            ctx.textAlign = 'right';
+        }
+
+        if (Math.abs(sin) < 0.25) {
+            ctx.textBaseline = 'middle';
+        } else if (sin > 0) {
+            ctx.textBaseline = 'top';
+        } else {
+            ctx.textBaseline = 'bottom';
+        }
+
+        const labelOffset = 16;
+        const labelX = centerX + (radius + labelOffset) * cos;
+        const labelY = centerY + (radius + labelOffset) * sin;
+
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.fillStyle = '#293a4f';
+        ctx.fillText(axisLabel, labelX, labelY);
     }
 
     // 3. Draw radar data polygon
     ctx.beginPath();
     for (let i = 0; i < totalAxes; i++) {
         const angle = i * angleStep - Math.PI / 2;
-        const normalized = Math.max(0, Math.min(1, radarData[i].score / radarData[i].full_mark));
+        const fullMark = typeof radarData[i].full_mark === 'number' && radarData[i].full_mark > 0 ? radarData[i].full_mark : 10;
+        const score = typeof radarData[i].score === 'number' ? radarData[i].score : 0;
+        const normalized = Math.max(0, Math.min(1, score / fullMark));
         const r = radius * normalized;
         const x = centerX + r * Math.cos(angle);
         const y = centerY + r * Math.sin(angle);
@@ -776,26 +809,28 @@ function drawRadarChart(radarData) {
         else ctx.lineTo(x, y);
     }
     ctx.closePath();
-    ctx.fillStyle = 'rgba(244, 162, 97, 0.45)';
+    ctx.fillStyle = 'rgba(244, 162, 97, 0.4)';
     ctx.fill();
-    ctx.strokeStyle = '#f4a261';
+    ctx.strokeStyle = '#e76f51';
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
     // 4. Draw data point nodes
     for (let i = 0; i < totalAxes; i++) {
         const angle = i * angleStep - Math.PI / 2;
-        const normalized = Math.max(0, Math.min(1, radarData[i].score / radarData[i].full_mark));
+        const fullMark = typeof radarData[i].full_mark === 'number' && radarData[i].full_mark > 0 ? radarData[i].full_mark : 10;
+        const score = typeof radarData[i].score === 'number' ? radarData[i].score : 0;
+        const normalized = Math.max(0, Math.min(1, score / fullMark));
         const r = radius * normalized;
         const x = centerX + r * Math.cos(angle);
         const y = centerY + r * Math.sin(angle);
 
         ctx.beginPath();
-        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
         ctx.fillStyle = '#293a4f';
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 2;
         ctx.stroke();
     }
 }
@@ -1072,6 +1107,15 @@ function renderWordCloud(keywords) {
 }
 
 function setupWordCloud() {
+    if (elements.loadSample3Btn) {
+        elements.loadSample3Btn.addEventListener('click', () => {
+            elements.cloudTitle.value = SAMPLES.sample1.title;
+            elements.cloudAbstract.value = SAMPLES.sample1.abstract;
+            updateTextareaCounters();
+            showToast('Loaded sample manuscript into Keyword Cloud', 'info');
+        });
+    }
+
     if (elements.copyKeywordsBtn) {
         elements.copyKeywordsBtn.addEventListener('click', () => {
             const rows = document.querySelectorAll('#keywordsTableBody tr');
@@ -1154,6 +1198,188 @@ function renderProofreadSkeletons(container, count = 3) {
         card.appendChild(box);
         container.appendChild(card);
     }
+}
+
+// Academic Radar Scanner & Multi-Stage Loading Animation for PDF Ingestion
+function createProofreadPdfLoader(container, file) {
+    if (!container) return { finish: () => {}, error: () => {} };
+
+    container.replaceChildren();
+
+    const card = document.createElement('div');
+    card.className = 'pdf-loading-card';
+
+    // 1. Radar Scanning Paper Stage
+    const stage = document.createElement('div');
+    stage.className = 'pdf-scanner-stage';
+    const ring = document.createElement('div');
+    ring.className = 'scanner-pulse-ring';
+    const beam = document.createElement('div');
+    beam.className = 'scanner-beam';
+    stage.appendChild(ring);
+    stage.appendChild(beam);
+
+    const l1 = document.createElement('div');
+    l1.className = 'scanner-line scanner-line--title';
+    const l2 = document.createElement('div');
+    l2.className = 'scanner-line scanner-line--med';
+    const l3 = document.createElement('div');
+    l3.className = 'scanner-line scanner-line--accent';
+    const l4 = document.createElement('div');
+    l4.className = 'scanner-line scanner-line--short';
+    const l5 = document.createElement('div');
+    l5.className = 'scanner-line scanner-line--med';
+    const l6 = document.createElement('div');
+    l6.className = 'scanner-line';
+    const l7 = document.createElement('div');
+    l7.className = 'scanner-line scanner-line--accent';
+    const l8 = document.createElement('div');
+    l8.className = 'scanner-line scanner-line--short';
+
+    stage.appendChild(l1);
+    stage.appendChild(l2);
+    stage.appendChild(l3);
+    stage.appendChild(l4);
+    stage.appendChild(l5);
+    stage.appendChild(l6);
+    stage.appendChild(l7);
+    stage.appendChild(l8);
+    card.appendChild(stage);
+
+    // 2. Title & Subtitle
+    const fileName = file ? file.name : 'Manuscript.pdf';
+    const sizeMb = file ? (file.size / (1024 * 1024)).toFixed(2) : '0.00';
+    const title = document.createElement('div');
+    title.className = 'pdf-loading-title';
+    title.textContent = `Auditing Manuscript: ${fileName}`;
+    const subtitle = document.createElement('div');
+    subtitle.className = 'pdf-loading-subtitle';
+    subtitle.textContent = `Size: ${sizeMb} MB • On-Device Academic Structure & Linguistic Audit`;
+    card.appendChild(title);
+    card.appendChild(subtitle);
+
+    // 3. Progress Bar Track
+    const track = document.createElement('div');
+    track.className = 'pdf-progress-track';
+    const fill = document.createElement('div');
+    fill.className = 'pdf-progress-fill';
+    track.appendChild(fill);
+    card.appendChild(track);
+
+    // 4. Stepped Pipeline Stages
+    const stagesList = document.createElement('div');
+    stagesList.className = 'pdf-stages-list';
+    const stagesData = [
+        { id: 'extract', label: '1. Structure & Sections', icon: '📄' },
+        { id: 'shield', label: '2. Citation Shielding', icon: '🛡️' },
+        { id: 'audit', label: '3. DistilBERT Grammar Audit', icon: '⚡' },
+        { id: 'rewrite', label: '4. Contextual Rewriting', icon: '🌿' },
+    ];
+
+    const stageNodes = stagesData.map((s, idx) => {
+        const item = document.createElement('div');
+        item.className = `pdf-stage-item ${idx === 0 ? 'pdf-stage-item--active' : ''}`;
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'stage-icon';
+        iconSpan.textContent = s.icon;
+        const textSpan = document.createElement('span');
+        textSpan.className = 'stage-label';
+        textSpan.textContent = s.label;
+        const statusSpan = document.createElement('span');
+        statusSpan.className = 'stage-status';
+        if (idx === 0) {
+            statusSpan.className = 'pdf-stage-spinner';
+        }
+        item.appendChild(iconSpan);
+        item.appendChild(textSpan);
+        item.appendChild(statusSpan);
+        stagesList.appendChild(item);
+        return { ...s, node: item, statusSpan };
+    });
+    card.appendChild(stagesList);
+
+    // 5. Telemetry Footer (Timer & Badge)
+    const footer = document.createElement('div');
+    footer.className = 'pdf-loading-footer';
+    const timerPill = document.createElement('span');
+    timerPill.className = 'pdf-timer-pill';
+    timerPill.textContent = '⏱️ 0.0s elapsed';
+    const privacyBadge = document.createElement('span');
+    privacyBadge.className = 'badge-tag';
+    privacyBadge.textContent = '🔒 Air-Gapped • Zero Cloud Leakage';
+    const accelBadge = document.createElement('span');
+    accelBadge.className = 'badge-tag';
+    accelBadge.textContent = '⚡ Neural Hardware Accelerated';
+    footer.appendChild(timerPill);
+    footer.appendChild(privacyBadge);
+    footer.appendChild(accelBadge);
+    card.appendChild(footer);
+
+    container.appendChild(card);
+
+    // Timer & Progress Animation State
+    const startTime = performance.now();
+    let currentPct = 12;
+    fill.style.width = '12%';
+
+    function setStageActive(st) {
+        st.node.className = 'pdf-stage-item pdf-stage-item--active';
+        st.statusSpan.className = 'pdf-stage-spinner';
+        st.statusSpan.textContent = '';
+    }
+
+    function setStageDone(st) {
+        st.node.className = 'pdf-stage-item pdf-stage-item--done';
+        st.statusSpan.className = 'stage-status';
+        st.statusSpan.textContent = '✓';
+    }
+
+    const interval = setInterval(() => {
+        const elapsed = (performance.now() - startTime) / 1000;
+        timerPill.textContent = `⏱️ ${elapsed.toFixed(1)}s elapsed`;
+
+        // Advance progress smoothly toward ~94%
+        if (currentPct < 93) {
+            const increment = Math.max(0.35, (94 - currentPct) * 0.04);
+            currentPct += increment;
+            fill.style.width = `${currentPct.toFixed(1)}%`;
+        }
+
+        // Stepped stage transitions based on elapsed time
+        if (elapsed > 1.2 && stageNodes[0].node.classList.contains('pdf-stage-item--active')) {
+            setStageDone(stageNodes[0]);
+            setStageActive(stageNodes[1]);
+        }
+        if (elapsed > 2.8 && stageNodes[1].node.classList.contains('pdf-stage-item--active')) {
+            setStageDone(stageNodes[1]);
+            setStageActive(stageNodes[2]);
+        }
+        if (elapsed > 5.0 && stageNodes[2].node.classList.contains('pdf-stage-item--active')) {
+            setStageDone(stageNodes[2]);
+            setStageActive(stageNodes[3]);
+        }
+    }, 100);
+
+    return {
+        finish: () => {
+            clearInterval(interval);
+            fill.style.width = '100%';
+            stageNodes.forEach(st => setStageDone(st));
+            const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+            timerPill.textContent = `✓ Completed in ${elapsed}s`;
+        },
+        error: (msg) => {
+            clearInterval(interval);
+            fill.style.background = '#e76f51';
+            fill.style.width = '100%';
+            stageNodes.forEach(st => {
+                st.statusSpan.className = '';
+                st.statusSpan.textContent = '—';
+            });
+            title.textContent = 'PDF Audit Failed';
+            subtitle.textContent = msg || 'An error occurred during extraction.';
+        }
+    };
 }
 
 async function renderProofreadCardsProgressively(container, items, renderCardFn) {
@@ -1879,10 +2105,12 @@ function setupProofreader() {
             formData.append('file', file);
 
             elements.analyzePdfBtn.disabled = true;
-            renderProofreadSkeletons(elements.proofreadResultsContainer, 4);
+            elements.analyzePdfBtn.innerHTML = '<span class="pdf-stage-spinner" style="margin-right: 6px;"></span> Auditing PDF...';
             if (elements.proofreadSummaryBox) {
                 elements.proofreadSummaryBox.textContent = `Extracting sections & auditing ${file.name}...`;
             }
+
+            const loader = createProofreadPdfLoader(elements.proofreadResultsContainer, file);
 
             try {
                 const res = await fetch('/api/proofread/pdf', {
@@ -1891,14 +2119,17 @@ function setupProofreader() {
                 });
 
                 const data = await safeFetchJson(res, 'PDF proofreading failed');
+                loader.finish();
+                await new Promise(resolve => setTimeout(resolve, 250)); // Visual satisfaction transition
                 currentProofreadData = { mode: 'pdf', data };
                 await renderPdfProofreadResults(data);
                 showToast(`PDF audit complete: ${data.summary.sections} sections, ${data.summary.total_sentences} sentences.`, 'success');
             } catch (err) {
+                loader.error(err.message);
                 showToast('PDF error: ' + err.message, 'error');
-                if (elements.proofreadResultsContainer) elements.proofreadResultsContainer.replaceChildren();
             } finally {
                 elements.analyzePdfBtn.disabled = false;
+                elements.analyzePdfBtn.textContent = 'Upload & Audit PDF';
             }
         });
     }

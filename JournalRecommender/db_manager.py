@@ -41,65 +41,70 @@ def get_db_connection(db_path: str = None) -> sqlite3.Connection:
 
 def init_db(db_path: str = None):
     """Initialize database tables and default metadata row."""
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
+    try:
+        with get_db_connection(db_path) as conn:
+            cursor = conn.cursor()
 
-        # 1. Journals Table
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS journals (
-                id TEXT PRIMARY KEY,
-                display_name TEXT NOT NULL,
-                abbreviated_title TEXT,
-                host_organization_name TEXT,
-                issn_l TEXT,
-                homepage_url TEXT,
-                works_count INTEGER DEFAULT 0,
-                cited_by_count INTEGER DEFAULT 0,
-                description TEXT DEFAULT '',
-                domains_json TEXT DEFAULT '[]',
-                raw_json TEXT DEFAULT '{}',
-                tier TEXT,
-                tier_score REAL DEFAULT 0.0,
-                tier_label TEXT,
-                publication_type TEXT,
-                indexing_json TEXT DEFAULT '[]',
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-        """)
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_journals_tier ON journals(tier);")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_journals_pubtype ON journals(publication_type);")
+            # 1. Journals Table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS journals (
+                    id TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL,
+                    abbreviated_title TEXT,
+                    host_organization_name TEXT,
+                    issn_l TEXT,
+                    homepage_url TEXT,
+                    works_count INTEGER DEFAULT 0,
+                    cited_by_count INTEGER DEFAULT 0,
+                    description TEXT DEFAULT '',
+                    domains_json TEXT DEFAULT '[]',
+                    raw_json TEXT DEFAULT '{}',
+                    tier TEXT,
+                    tier_score REAL DEFAULT 0.0,
+                    tier_label TEXT,
+                    publication_type TEXT,
+                    indexing_json TEXT DEFAULT '[]',
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_journals_tier ON journals(tier);")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_journals_pubtype ON journals(publication_type);")
 
-        # 2. Cache Metadata Table (Singleton id=1)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS cache_metadata (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                last_synced_at TEXT,
-                sync_interval_days INTEGER DEFAULT 30,
-                auto_sync_enabled INTEGER DEFAULT 1,
-                total_journals_indexed INTEGER DEFAULT 0
-            );
-        """)
-        cursor.execute("""
-            INSERT OR IGNORE INTO cache_metadata (id, last_synced_at, sync_interval_days, auto_sync_enabled, total_journals_indexed)
-            VALUES (1, NULL, 30, 1, 0);
-        """)
+            # 2. Cache Metadata Table (Singleton id=1)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS cache_metadata (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    last_synced_at TEXT,
+                    sync_interval_days INTEGER DEFAULT 30,
+                    auto_sync_enabled INTEGER DEFAULT 1,
+                    total_journals_indexed INTEGER DEFAULT 0
+                );
+            """)
+            cursor.execute("""
+                INSERT OR IGNORE INTO cache_metadata (id, last_synced_at, sync_interval_days, auto_sync_enabled, total_journals_indexed)
+                VALUES (1, NULL, 30, 1, 0);
+            """)
 
-        # 3. Paper Evaluations Table
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS paper_evaluations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                abstract TEXT NOT NULL,
-                overall_score REAL NOT NULL,
-                decision TEXT NOT NULL,
-                confidence INTEGER NOT NULL,
-                dimensions_json TEXT NOT NULL,
-                strengths_json TEXT NOT NULL,
-                weaknesses_json TEXT NOT NULL,
-                checklist_json TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-        """)
+            # 3. Paper Evaluations Table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS paper_evaluations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    abstract TEXT NOT NULL,
+                    overall_score REAL NOT NULL,
+                    decision TEXT NOT NULL,
+                    confidence INTEGER NOT NULL,
+                    dimensions_json TEXT NOT NULL,
+                    strengths_json TEXT NOT NULL,
+                    weaknesses_json TEXT NOT NULL,
+                    checklist_json TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.commit()
+    except sqlite3.OperationalError:
+        # Schema already initialized or database is read-only; allow read operations to continue
+        pass
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_eval_created ON paper_evaluations(created_at DESC);")
         conn.commit()
 
@@ -202,19 +207,22 @@ def update_sync_settings(interval_days: int = None, auto_sync: bool = None, db_p
     """Update cache TTL interval and auto-sync flag."""
     db_file = db_path or DEFAULT_DB_PATH
     init_db(db_file)
-    with get_db_connection(db_file) as conn:
-        cursor = conn.cursor()
-        if interval_days is not None and auto_sync is not None:
-            cursor.execute("""
-                UPDATE cache_metadata 
-                SET sync_interval_days = ?, auto_sync_enabled = ?
-                WHERE id = 1
-            """, (int(interval_days), 1 if auto_sync else 0))
-        elif interval_days is not None:
-            cursor.execute("UPDATE cache_metadata SET sync_interval_days = ? WHERE id = 1", (int(interval_days),))
-        elif auto_sync is not None:
-            cursor.execute("UPDATE cache_metadata SET auto_sync_enabled = ? WHERE id = 1", (1 if auto_sync else 0,))
-        conn.commit()
+    try:
+        with get_db_connection(db_file) as conn:
+            cursor = conn.cursor()
+            if interval_days is not None and auto_sync is not None:
+                cursor.execute("""
+                    UPDATE cache_metadata 
+                    SET sync_interval_days = ?, auto_sync_enabled = ?
+                    WHERE id = 1
+                """, (int(interval_days), 1 if auto_sync else 0))
+            elif interval_days is not None:
+                cursor.execute("UPDATE cache_metadata SET sync_interval_days = ? WHERE id = 1", (int(interval_days),))
+            elif auto_sync is not None:
+                cursor.execute("UPDATE cache_metadata SET auto_sync_enabled = ? WHERE id = 1", (1 if auto_sync else 0,))
+            conn.commit()
+    except sqlite3.OperationalError:
+        pass
     return get_cache_status(db_file)
 
 
@@ -401,31 +409,52 @@ def load_all_journals(db_path: str = None) -> list:
     return journals
 
 
+_in_memory_evaluations = []
+
+
 def save_paper_evaluation(eval_data: dict, db_path: str = None) -> int:
-    """Save an ICML paper evaluation report to the database."""
+    """Save an ICML paper evaluation report to the database or in-memory fallback."""
     db_file = db_path or DEFAULT_DB_PATH
     init_db(db_file)
 
-    with get_db_connection(db_file) as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO paper_evaluations (
-                title, abstract, overall_score, decision, confidence,
-                dimensions_json, strengths_json, weaknesses_json, checklist_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            eval_data.get("title", "Untitled Manuscript"),
-            eval_data.get("abstract", ""),
-            float(eval_data.get("overall_score", 0.0)),
-            eval_data.get("decision", "Borderline"),
-            int(eval_data.get("confidence", 3)),
-            json.dumps(eval_data.get("dimensions", {})),
-            json.dumps(eval_data.get("strengths", [])),
-            json.dumps(eval_data.get("weaknesses", [])),
-            json.dumps(eval_data.get("checklist", []))
-        ))
-        conn.commit()
-        return cursor.lastrowid
+    try:
+        with get_db_connection(db_file) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO paper_evaluations (
+                    title, abstract, overall_score, decision, confidence,
+                    dimensions_json, strengths_json, weaknesses_json, checklist_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                eval_data.get("title", "Untitled Manuscript"),
+                eval_data.get("abstract", ""),
+                float(eval_data.get("overall_score", 0.0)),
+                eval_data.get("decision", "Borderline"),
+                int(eval_data.get("confidence", 3)),
+                json.dumps(eval_data.get("dimensions", {})),
+                json.dumps(eval_data.get("strengths", [])),
+                json.dumps(eval_data.get("weaknesses", [])),
+                json.dumps(eval_data.get("checklist", []))
+            ))
+            conn.commit()
+            return cursor.lastrowid
+    except sqlite3.OperationalError:
+        eval_id = len(_in_memory_evaluations) + 1
+        record = {
+            "id": eval_id,
+            "title": eval_data.get("title", "Untitled Manuscript"),
+            "abstract": eval_data.get("abstract", "")[:200] + ("..." if len(eval_data.get("abstract", "")) > 200 else ""),
+            "overall_score": float(eval_data.get("overall_score", 0.0)),
+            "decision": eval_data.get("decision", "Borderline"),
+            "confidence": int(eval_data.get("confidence", 3)),
+            "dimensions": eval_data.get("dimensions", {}),
+            "strengths": eval_data.get("strengths", []),
+            "weaknesses": eval_data.get("weaknesses", []),
+            "checklist": eval_data.get("checklist", []),
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }
+        _in_memory_evaluations.insert(0, record)
+        return eval_id
 
 
 def get_paper_evaluations(limit: int = 20, db_path: str = None) -> list:
@@ -434,30 +463,39 @@ def get_paper_evaluations(limit: int = 20, db_path: str = None) -> list:
     init_db(db_file)
 
     results = []
-    with get_db_connection(db_file) as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT id, title, abstract, overall_score, decision, confidence,
-                   dimensions_json, strengths_json, weaknesses_json, checklist_json, created_at
-            FROM paper_evaluations
-            ORDER BY id DESC
-            LIMIT ?
-        """, (int(limit),))
-        rows = cursor.fetchall()
+    try:
+        with get_db_connection(db_file) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT id, title, abstract, overall_score, decision, confidence,
+                       dimensions_json, strengths_json, weaknesses_json, checklist_json, created_at
+                FROM paper_evaluations
+                ORDER BY id DESC
+                LIMIT ?
+            """, (int(limit),))
+            rows = cursor.fetchall()
 
-        for r in rows:
-            results.append({
-                "id": r["id"],
-                "title": r["title"],
-                "abstract": r["abstract"][:200] + ("..." if len(r["abstract"]) > 200 else ""),
-                "overall_score": r["overall_score"],
-                "decision": r["decision"],
-                "confidence": r["confidence"],
-                "dimensions": json.loads(r["dimensions_json"]),
-                "strengths": json.loads(r["strengths_json"]),
-                "weaknesses": json.loads(r["weaknesses_json"]),
-                "checklist": json.loads(r["checklist_json"]),
-                "created_at": r["created_at"],
-            })
+            for r in rows:
+                results.append({
+                    "id": r["id"],
+                    "title": r["title"],
+                    "abstract": r["abstract"][:200] + ("..." if len(r["abstract"]) > 200 else ""),
+                    "overall_score": r["overall_score"],
+                    "decision": r["decision"],
+                    "confidence": r["confidence"],
+                    "dimensions": json.loads(r["dimensions_json"]),
+                    "strengths": json.loads(r["strengths_json"]),
+                    "weaknesses": json.loads(r["weaknesses_json"]),
+                    "checklist": json.loads(r["checklist_json"]),
+                    "created_at": r["created_at"],
+                })
+    except Exception:
+        pass
 
-    return results
+    if _in_memory_evaluations:
+        seen_ids = {r["id"] for r in results}
+        for mem in _in_memory_evaluations:
+            if mem["id"] not in seen_ids:
+                results.insert(0, mem)
+
+    return results[:limit]

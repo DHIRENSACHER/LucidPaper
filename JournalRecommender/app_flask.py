@@ -583,6 +583,17 @@ def initialize_backend(force_refresh: bool = False):
         print(f"Backend initialization failed: {e}")
 
 
+def ensure_backend_initialized():
+    """Ensure models and journal cache are loaded into memory."""
+    if _state["init_complete"]:
+        return True
+    with _lock:
+        if _state["init_complete"]:
+            return True
+        initialize_backend()
+        return _state["init_complete"]
+
+
 # ============================================================
 # FLASK ROUTES
 # ============================================================
@@ -675,13 +686,21 @@ def api_evaluations_history():
 @app.route("/api/keywords/wordcloud", methods=["POST"])
 def api_keywords_wordcloud():
     """Generate hybrid YAKE + TF-IDF + Embedding keywords for interactive word cloud."""
-    data = request.get_json() or {}
+    if not _state["init_complete"] and not _state.get("embedder"):
+        ensure_backend_initialized()
+
+    data = request.get_json(silent=True) or {}
     title = data.get("title", "").strip()
     abstract = data.get("abstract", "").strip()
-    top_k = min(50, max(5, int(data.get("top_k", 30))))
+    text = data.get("text", "").strip()
+
+    if not abstract and text:
+        abstract = text
 
     if not title and not abstract:
-        return jsonify({"error": "Both title and abstract are required for keyword extraction."}), 400
+        return jsonify({"error": "Please provide paper title, abstract, or text for keyword extraction."}), 400
+
+    top_k = min(50, max(5, int(data.get("top_k", 30))))
 
     keywords = keyword_extractor.extract_hybrid_keywords(
         title,
@@ -696,28 +715,37 @@ def api_keywords_wordcloud():
 def api_recommend():
     """Get journal recommendations."""
     if not _state["init_complete"]:
-        return jsonify({"error": "Backend not initialized yet. Please wait."}), 503
+        ensure_backend_initialized()
 
-    data = request.get_json()
-    if not data:
-        return jsonify({"error": "No JSON data provided"}), 400
+    if not _state["init_complete"]:
+        return jsonify({"error": f"Backend initialization error: {_state.get('init_error', 'Please wait.')}"}), 503
 
+    data = request.get_json(silent=True) or {}
     title = data.get("title", "").strip()
     abstract = data.get("abstract", "").strip()
+    text = data.get("text", "").strip()
 
-    if not title or not abstract:
-        return jsonify({"error": "Both title and abstract are required"}), 400
+    if not abstract and text:
+        abstract = text
 
-    query = f"{title} {abstract}"
+    if not title and not abstract:
+        return jsonify({"error": "Please provide paper title or abstract for recommendations."}), 400
+
+    if not title:
+        title = "Manuscript"
+    if not abstract:
+        abstract = title
+
+    query = f"{title} {abstract}".strip()
 
     # Extract key topics
     topics = extract_key_phrases(query, _state["nlp"])
 
     # Get filters and settings
     domains_filter = data.get("domains", [])
-    tier_min = data.get("tier_min", 0.0)  # Minimum tier score filter
+    tier_min = float(data.get("tier_min", 0.0) or 0.0)  # Minimum tier score filter
     indexing_filter = data.get("indexing", [])
-    top_k = data.get("top_k", 5)
+    top_k = min(50, max(1, int(data.get("top_k", 5))))
     ambition = data.get("ambition", "balanced")  # conservative | balanced | ambitious
     
     # Validate ambition mode
@@ -739,14 +767,19 @@ def api_recommend():
     filtered_recs = []
     for r in recs:
         # Filter by minimum tier score
-        if r["tier_score"] < tier_min:
+        if tier_min and r["tier_score"] < tier_min:
             continue
         # Filter by required indexing
-        if indexing_filter and not set(indexing_filter).issubset(set(r["indexing"])):
+        if indexing_filter and not set(indexing_filter).issubset(set(r.get("indexing", []))):
             continue
         filtered_recs.append(r)
         if len(filtered_recs) >= top_k:
             break
+
+    # If filters were too strict and left no results, show top unfiltered recs with note
+    if not filtered_recs and recs:
+        filtered_recs = recs[:top_k]
+        warnings.append("Broadened filters to display nearest matching venues.")
 
     return jsonify({
         "topics": topics,
